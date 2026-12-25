@@ -3,7 +3,7 @@
 FROM docker.io/library/node:24-slim
 ENV COREPACK_HOME=/opt/corepack
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml entrypoint.sh ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml entrypoint.sh gate.mjs guard.mjs rules.mjs ./
 RUN corepack enable && corepack install && pnpm --version \
 	&& useradd --uid 10001 --no-create-home vault \
 	&& mkdir -p /vault /state \
@@ -11,9 +11,11 @@ RUN corepack enable && corepack install && pnpm --version \
 	&& chmod 700 /vault /state \
 	&& chmod -R a+rX /opt/corepack
 # /state holds the login and the vault's encryption key: treat it like a password.
+# gate.mjs also holds for `ob` started by hand in the container: nothing may leave.
 ENV PATH=/state/program/node_modules/.bin:$PATH \
 	XDG_CONFIG_HOME=/state \
-	HOME=/state
+	HOME=/state \
+	NODE_OPTIONS=--import=/app/gate.mjs
 USER 10001
 VOLUME ["/vault", "/state"]
 ENTRYPOINT ["sh", "/app/entrypoint.sh"]

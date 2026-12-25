@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+// Stands in for Obsidian Headless: keeps its settings, writes down how it was started, and tries
+// to send what the test asks for the way the real program does: a log line, then the message.
+const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+
+const { FAKE_CONFIG, FAKE_CALLS, FAKE_SEND = '[]', FAKE_DOWNLOAD, SYNC_GATE = '' } = process.env;
+const [command, ...args] = process.argv.slice(2);
+const option = (name) => args[args.indexOf(name) + 1];
+const config = JSON.parse(readFileSync(FAKE_CONFIG, 'utf8'));
+
+if (command === 'sync-config') {
+	if (args.includes('--mode')) {
+		config.syncMode = option('--mode');
+		config.conflictStrategy = option('--conflict-strategy');
+		writeFileSync(FAKE_CONFIG, JSON.stringify(config));
+	}
+	console.log(`  Sync mode: ${config.syncMode}\n  Conflict strategy: ${config.conflictStrategy}`);
+} else if (command === 'sync') {
+	const how = args.includes('--continuous') ? 'continuous' : 'once';
+	const { syncMode, conflictStrategy } = config;
+	appendFileSync(FAKE_CALLS, `${syncMode} ${conflictStrategy} ${how} gate=${SYNC_GATE}\n`);
+	if (syncMode === 'pull-only' && FAKE_DOWNLOAD) {
+		const [file, text] = JSON.parse(FAKE_DOWNLOAD);
+		writeFileSync(file, text);
+	}
+	if (syncMode === 'bidirectional' || process.env.FAKE_ALWAYS_SEND) {
+		for (const [line, path, message] of JSON.parse(FAKE_SEND)) {
+			if (line) console.log(line, path);
+			// not a real connection, so a message that gets past the gate ends in a TypeError
+			try {
+				Object.create(WebSocket.prototype).send(JSON.stringify(message));
+			} catch (err) {
+				if (!(err instanceof TypeError)) throw err;
+				appendFileSync(FAKE_CALLS, `sent ${message.op} ${path}\n`);
+			}
+		}
+	}
+}

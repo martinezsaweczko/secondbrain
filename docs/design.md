@@ -97,17 +97,47 @@ Phone --HTTPS--> API gateway --> web (Svelte) --> MySQL (transcripts + jobs)
 
 ## Vault sync
 
-Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian-headless` 0.0.14. The container is built in `sync/`; `entrypoint.sh` sets and confirms `SYNC_MODE` (default `pull-only`) before every sync. Run with the user's login on 2026-12-25 in `pull-only` mode; the login survived into a new container.
+Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian-headless` 0.0.14. The container is built in `sync/`; `entrypoint.sh` sets and confirms `SYNC_MODE` (default `pull-only`) before every sync. Two-way sync (`bidirectional`) is guarded; see below. Run with the user's login on 2026-12-25 in `pull-only` mode; the login survived into a new container.
 
 - The user has Sync Standard, which has room for only this vault, so tests use the real vault (`David Notes`) in `pull-only` mode. This is the one exception to the throwaway-vault rule.
 - The `sync` container runs `ob sync --continuous` and keeps a normal folder of Markdown files on the vault volume. The worker reads and writes that folder.
 - One-time setup by the user: `ob login`, then `ob sync-setup --vault <name> --path <folder> --device-name secondBrain`. It asks for the encryption password if the vault is end-to-end encrypted.
 - State lives in `$XDG_CONFIG_HOME/obsidian-headless` and must be on a persistent volume. The package also reads a login token from `OBSIDIAN_AUTH_TOKEN`, which belongs in a Kubernetes Secret.
 - **Hidden folders do not sync.** The vault's `.claude/skills/` never reaches the server, so the skills must come another way. **(proposed)** Ship them in the worker image. The vault's root `CLAUDE.md` and `templates/` do sync and still apply. A `.git` folder in the server's copy stays on the server.
-- Conflicting edits are merged or saved as a "(Conflicted copy ...)" file. Creating only new notes in `inbox/` avoids almost all of them.
-- Useful modes: `pull-only` and `mirror-remote`. **(proposed)** Start with `pull-only`, which can never change the real vault, then switch to `bidirectional`.
+- The program's default on a conflict is to merge, which can silently drop one side. The container sets `conflict` instead: the remote version keeps the name and the other becomes "(Conflicted copy ...)". Creating only new notes in `inbox/` avoids almost all of them.
+- Useful modes: `pull-only` and `mirror-remote`. `pull-only` can never change the real vault. The user chose `bidirectional` for daily use (2026-12-25); it must be set explicitly.
 - Do not run it on a computer that also syncs the same vault with the desktop app.
 - It is an open beta with version 0.0.x and no open-source licence, so pin the version. The public image does not contain it; the container installs it into `/state` on first start.
+
+### Two-way sync
+
+What the program does without guards, seen by running 0.0.14 against a local stand-in for the server:
+
+| Situation | Result on every device |
+|---|---|
+| Vault empty, not mounted or partly restored; state kept | Every missing file is deleted |
+| Older copy of the vault restored; state kept | Newer notes are replaced by the old ones |
+| State lost; vault kept | Notes deleted elsewhere come back; the newer date wins, with no conflict copy |
+| Both lost | Safe: a new download |
+| Differences made during `pull-only` | All are sent on the first two-way start |
+| Killed while writing an update | The cut-off file is sent |
+| Connection lost during a conflict | The local version replaces the remote one |
+| Volume gives read errors | Safe: it stops, or sends nothing |
+
+The server's copy only has to send new notes in `inbox/`, so that is all it may do:
+
+1. `gate.mjs` is loaded into the program and sees each message before it leaves. Changes and deletions outside `inbox/` end the program, and so do more than `SYNC_MAX_DELETES` (20) deletions in an hour or a message it does not understand. Only creating an empty folder is allowed elsewhere. In every other mode, and for `ob` started by hand, nothing may leave.
+2. `guard.mjs check` runs before a two-way start. It compares every file with the program's own list and refuses if one is missing, changed or unknown. In `inbox/`, new files and up to `SYNC_MAX_DELETES` missing ones are fine. This also catches a wrong volume, so there is no separate marker file.
+3. A download-only pass runs first and repairs files cut off by a crash. The check runs again after it.
+4. `/state/backups` gets a copy of the vault before the first two-way start of each day (`SYNC_BACKUPS`, 3 kept, 0 turns it off). Hidden files are not in it.
+
+To allow changes outside `inbox/` later, change `rules.mjs` and think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
+
+If it refuses, it says which files. Check the volume first. If the vault itself is damaged, copy unsent notes out of `inbox/`, then run `once` with `SYNC_MODE=mirror-remote`: it makes the server's copy equal to Obsidian Sync, removes everything else and sends nothing.
+
+Limits: the lock against a second copy of the program is given up after 5 seconds without a sign of life, so only the deployment can guarantee a single one. Obsidian keeps old versions and deleted notes for 1 month on Standard, attachments for 2 weeks (https://obsidian.md/help/sync/version-history).
+
+Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes with `ReadWriteOncePod` and `Retain`; worker and sync in the same pod, both as user 10001; no liveness probe; `terminationGracePeriodSeconds: 60`.
 
 ## Claude and skills (proposed)
 
