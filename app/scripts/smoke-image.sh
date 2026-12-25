@@ -219,7 +219,13 @@ done
 expect 200 'database back: recovered without a restart' -b "$BOSS" "$BASE/"
 expect 200 'database back: readyz' "$BASE/readyz"
 
-"$ENGINE" stop "$DB_NAME" >/dev/null
+# podman 4 on GitHub's runners can report an error although MySQL did stop, so look for ourselves
+"$ENGINE" stop -t 60 "$DB_NAME" >/dev/null || true
+for _ in $(seq 30); do
+	echo 'SELECT 1' | mysql_as root smoke-only >/dev/null 2>&1 || break
+	sleep 1
+done
+echo 'SELECT 1' | mysql_as root smoke-only >/dev/null 2>&1 && fail 'the database did not stop'
 sleep 6
 expect 503 'database down: signed in' -m 20 -b "$BOSS" "$BASE/"
 secure_headers
