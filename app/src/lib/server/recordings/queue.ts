@@ -8,6 +8,7 @@ import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { fitTranscript } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { recordings } from '../db/schema.ts';
+import { affected, fromNow, now } from '../db/sql.ts';
 import { removeAudio, sweepOrphans, sweepParts } from './files.ts';
 
 export const MAX_ATTEMPTS = 3;
@@ -26,10 +27,6 @@ export interface Job {
 	seconds: number;
 	attempts: number;
 }
-
-const now = sql`UTC_TIMESTAMP(3)`;
-const fromNow = (seconds: number) => sql`TIMESTAMPADD(SECOND, ${seconds}, UTC_TIMESTAMP(3))`;
-const affected = (result: unknown) => (result as [{ affectedRows: number }])[0].affectedRows;
 
 /** Only the holder of a live lease may write. */
 const held = (job: Job) =>

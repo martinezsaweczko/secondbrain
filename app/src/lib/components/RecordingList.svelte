@@ -13,7 +13,7 @@
 	import Writing from './Writing.svelte';
 
 	/** `home`: this list is the screen, so its first heading is the page's. */
-	let { items, home }: { items: Item[]; home: boolean } = $props();
+	let { items, home, owner }: { items: Item[]; home: boolean; owner: boolean } = $props();
 	const t = strings.list;
 
 	// "today" is the reader's today, which the server does not know
@@ -22,34 +22,44 @@
 
 	const uploading = $derived(local.takes.filter((take) => take.progress !== null));
 	const held = $derived(local.takes.filter((take) => take.progress === null));
-	const working = $derived(
-		items.filter((i) => i.state === 'uploaded' || i.state === 'transcribing')
-	);
-	const needy = $derived(items.filter((i) => i.state === 'review' || i.state === 'failed'));
-	const saved = $derived(
-		items.filter((i) => i.approvedAt && new Date(i.approvedAt).toDateString() === today)
-	);
+	/** Which part of the screen a recording belongs to. */
+	function place(i: Item) {
+		if (i.state === 'uploaded' || i.state === 'transcribing') return 'working';
+		if (i.state === 'review' || i.state === 'failed') return 'needs';
+		if (i.notesState === 'failed') return 'needs';
+		if (i.notesState && ['queued', 'writing', 'undoing'].includes(i.notesState)) return 'working';
+		if (owner && i.notesState !== 'done') return 'texts';
+		return i.approvedAt && new Date(i.approvedAt).toDateString() === today ? 'saved' : null;
+	}
+	const at = (name: string) => items.filter((i) => place(i) === name);
+	const working = $derived(at('working'));
+	const needy = $derived(at('needs'));
+	const saved = $derived(at('saved'));
+	const texts = $derived(at('texts'));
 
 	const groups = $derived(
 		[
 			uploading.length && 'uploading',
 			working.length && 'working',
 			(held.length || needy.length) && 'needs',
-			saved.length && 'saved'
-		].filter(Boolean) as ('uploading' | 'working' | 'needs' | 'saved')[]
+			saved.length && 'saved',
+			texts.length && 'texts'
+		].filter(Boolean) as ('uploading' | 'working' | 'needs' | 'saved' | 'texts')[]
 	);
 	const titles = {
 		uploading: t.uploading,
 		working: t.working,
 		needs: t.needsYou,
-		saved: t.savedToday
+		saved: t.savedToday,
+		texts: t.textsOnly
 	};
 
 	let discarding = $state<LocalTake | null>(null);
 
 	const href = (id: string) => resolve('/(save)/r/[id]', { id });
 	const current = (id: string) => (page.params.id === id ? ('page' as const) : undefined);
-	const name = (i: Item) => i.title || t.recording(duration(i.seconds));
+	const name = (i: Item) =>
+		(i.notesState === 'done' && i.noteTitle) || i.title || t.recording(duration(i.seconds));
 </script>
 
 {#snippet title(i: Item)}
@@ -70,7 +80,7 @@
 			<h2 class="t2">{strings.home.emptyTitle}</h2>
 		{/if}
 		<p>{strings.home.emptyText}</p>
-		<p class="soft">{strings.home.emptyNext}</p>
+		<p class="soft">{owner ? strings.home.emptyNext : strings.home.emptyNextNoVault}</p>
 	</div>
 {/if}
 
@@ -113,6 +123,12 @@
 						<span class="meta">
 							{#if i.state === 'transcribing'}
 								<span class="st"><Writing />{t.transcribing}</span>
+							{:else if i.notesState === 'writing'}
+								<span class="st"><Writing />{t.writing}</span>
+							{:else if i.notesState === 'undoing'}
+								<span class="st"><Writing />{t.undoing}</span>
+							{:else if i.notesState === 'queued'}
+								<span class="st"><Icon name="clock" size={17} />{t.notesQueued}</span>
 							{:else}
 								<span class="st">
 									<Icon name="clock" size={17} />{i.errorCode === 'waiting' ? t.waiting : t.queued}
@@ -120,7 +136,7 @@
 							{/if}
 							{@render when(i)}
 						</span>
-						<p class="small whole">{t.away}</p>
+						{#if i.state !== 'approved'}<p class="small whole">{t.away}</p>{/if}
 					</li>
 				{/each}
 			</ul>
@@ -159,7 +175,11 @@
 									{t.review}
 								</a>
 							{:else}
-								<form method="POST" action="{href(i.id)}?/retry" use:enhance>
+								<form
+									method="POST"
+									action="{href(i.id)}?/{i.notesState ? 'notes' : 'retry'}"
+									use:enhance
+								>
 									<button type="submit" class="btn sm" aria-label="{t.retry}: {name(i)}">
 										{t.retry}
 									</button>
@@ -170,7 +190,9 @@
 							{#if i.state === 'review'}
 								<span class="st act"><Icon name="pencil" size={17} />{t.ready}</span>
 							{:else}
-								<span class="st err"><Icon name="alert" size={17} />{t.failed}</span>
+								<span class="st err"
+									><Icon name="alert" size={17} />{i.notesState ? t.notesFailed : t.failed}</span
+								>
 							{/if}
 							{@render when(i)}
 						</span>
@@ -178,13 +200,16 @@
 				{/each}
 			</ul>
 		{:else}
-			<p class="small soft mb-1">{t.keptNote}</p>
 			<ul class="plain">
-				{#each saved as i (i.id)}
+				{#each group === 'saved' ? saved : texts as i (i.id)}
 					<li>
 						<a class="item" href={href(i.id)} aria-current={current(i.id)}>
 							<span lang={i.language}>{name(i)}</span>
-							<span><Icon name="check" size={16} />{t.kept}</span>
+							{#if i.notesState === 'done'}
+								<span><Icon name="check" size={16} />{t.notes(i.noteCount)}</span>
+							{:else}
+								<span>{t.kept}</span>
+							{/if}
 						</a>
 					</li>
 				{/each}

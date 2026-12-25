@@ -1,0 +1,34 @@
+# Notes worker
+
+Takes approved texts from the queue, has Claude (Agent SDK and the skills in `skills/`) write notes, and puts them in the `inbox/` folder of the vault. It is the only part that touches the vault or has the Claude API key.
+
+## How it stays inside its limits
+
+1. Each run gets a private copy of the vault. Hidden folders, blocked folders, links and files that are not Markdown are not in it, so they cannot be read, searched or listed. The copy is read-only except for new files in `inbox/`.
+2. `src/gate.ts` decides every tool call: read and search inside the copy, and create new notes directly in its `inbox/`. Anything it does not know is refused.
+3. Nothing is loaded from the vault: no settings, hooks, MCP servers or skills. The text of its root `CLAUDE.md` is passed on as conventions.
+4. `src/vault.ts` checks the new notes, stores them in MySQL and then publishes them. It never replaces a file. After a crash it continues with the stored notes and does not ask Claude again.
+
+Undo removes a note only if it is still exactly what was created.
+
+The folder `.secondbrain/` in the vault holds markers while notes are being published or undone. Obsidian does not sync hidden folders.
+
+## Try it with an invented vault
+
+```sh
+cp worker/.env.example worker/.env   # then fill it in; from the project folder
+podman compose --profile notes build worker
+podman compose --profile notes up -d
+```
+
+## Checks
+
+```sh
+pnpm install && pnpm check
+pnpm test                 # needs MySQL, like the app; uses a stand-in for the Claude API
+scripts/smoke-image.sh localhost/secondbrain-worker
+```
+
+`skills/obsidian-markdown` comes from [obsidian-skills](https://github.com/kepano/obsidian-skills) (MIT licence, included).
+
+The image contains Claude Code, which is not open source. Keep its package private.

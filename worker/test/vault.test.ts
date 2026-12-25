@@ -1,0 +1,222 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import {
+	cpSync,
+	existsSync,
+	linkSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	unlinkSync,
+	writeFileSync
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import * as vault from '../src/vault.ts';
+
+let dir: string;
+let home: string;
+let copy: string;
+
+beforeEach(() => {
+	dir = mkdtempSync(path.join(os.tmpdir(), 'sb-vault-'));
+	home = path.join(dir, 'vault');
+	copy = path.join(dir, 'copy');
+	cpSync(path.resolve(import.meta.dirname, '../seed'), home, { recursive: true });
+});
+afterEach(async () => {
+	await vault.removeCopy(copy);
+	rmSync(dir, { recursive: true, force: true });
+});
+
+const planned = (file = 'kitchen-floor.md', content = '# Floor\n') => ({
+	id: randomUUID(),
+	file,
+	content,
+	sha256: vault.sha256(content)
+});
+const inbox = () => readdirSync(path.join(home, 'inbox')).sort();
+const markers = () => readdirSync(path.join(home, vault.MARKERS));
+const marker = (id: string, kind: string) => path.join(home, vault.MARKERS, `${id}.${kind}`);
+
+describe('the private copy', () => {
+	it('holds the notes, and nothing hidden, linked, blocked or not Markdown', async () => {
+		for (const hidden of ['.obsidian', '.claude/skills/x', '.git', '.trash', 'projects/.secret']) {
+			mkdirSync(path.join(home, hidden), { recursive: true });
+			writeFileSync(path.join(home, hidden, 'hidden.md'), 'hidden');
+		}
+		writeFileSync(path.join(home, '.mcp.json'), '{}');
+		writeFileSync(path.join(home, 'photo.png'), 'x');
+		writeFileSync(path.join(dir, 'outside.md'), 'outside');
+		symlinkSync(path.join(dir, 'outside.md'), path.join(home, 'ideas/link.md'));
+		symlinkSync(dir, path.join(home, 'ideas/up'));
+		const { unknownBlocked } = await vault.snapshot(home, copy, [
+			'finances',
+			'projects/kitchen',
+			'typo'
+		]);
+		assert.equal(unknownBlocked, 1);
+		const all = readdirSync(copy, { recursive: true }).map(String).sort();
+		assert.deepEqual(all, [
+			'CLAUDE.md',
+			'Clippings',
+			'Clippings/best-tiles.md',
+			'ideas',
+			'ideas/terrace-plants.md',
+			'inbox',
+			'inbox/water-the-plants.md',
+			'people',
+			'people/nuria-ferrandiz.md',
+			'projects',
+			'templates',
+			'templates/person.md',
+			'templates/project.md',
+			'templates/research.md'
+		]);
+	});
+
+	it('cannot be changed, except for new files in the inbox', async () => {
+		await vault.snapshot(home, copy, []);
+		assert.throws(() => writeFileSync(path.join(copy, 'ideas/new.md'), 'x'), /EACCES/);
+		assert.throws(() => writeFileSync(path.join(copy, 'CLAUDE.md'), 'x'), /EACCES/);
+		assert.throws(() => writeFileSync(path.join(copy, 'inbox/water-the-plants.md'), 'x'), /EACCES/);
+		writeFileSync(path.join(copy, 'inbox/new.md'), 'x');
+	});
+
+	it('is not made of a vault that is missing or not downloaded yet', async () => {
+		await assert.rejects(vault.snapshot(path.join(dir, 'no'), copy, []), vault.VaultError);
+		mkdirSync(path.join(dir, 'empty/inbox'), { recursive: true });
+		await assert.rejects(vault.snapshot(path.join(dir, 'empty'), copy, []), vault.VaultError);
+	});
+});
+
+describe('publishing', () => {
+	it('creates the note whole and never replaces one', async () => {
+		const note = planned();
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(readFileSync(path.join(home, 'inbox', note.file), 'utf8'), note.content);
+		for (const taken of ['kitchen-floor.md', 'water-the-plants.md']) {
+			const before = readFileSync(path.join(home, 'inbox', taken));
+			assert.equal(await vault.publish(home, planned(taken, 'other')), 'taken');
+			assert.deepEqual(readFileSync(path.join(home, 'inbox', taken)), before);
+		}
+		writeFileSync(path.join(home, 'inbox/Capital.md'), 'x');
+		assert.equal(await vault.publish(home, planned('capital.md')), 'taken');
+		assert.deepEqual(['a.md', 'a-2.md', 'a-9.md', 'to-2026.md'].map(vault.nextName), [
+			'a-2.md',
+			'a-3.md',
+			'a-10.md',
+			'to-2026-2.md'
+		]);
+	});
+
+	it('never replaces a note that appears at the same moment', async () => {
+		for (let i = 0; i < 30; i++) {
+			const pair = [planned(`race-${i}.md`, 'one'), planned(`race-${i}.md`, 'two')];
+			const got = await Promise.all(pair.map((note) => vault.publish(home, note)));
+			assert.deepEqual([...got].sort(), ['published', 'taken']);
+			const kept = readFileSync(path.join(home, `inbox/race-${i}.md`), 'utf8');
+			assert.equal(kept, pair[got.indexOf('published')].content);
+		}
+	});
+
+	it('is one note after a crash at any point', async () => {
+		// before the link: a draft alone
+		const first = planned('first.md');
+		mkdirSync(path.join(home, vault.MARKERS));
+		writeFileSync(marker(first.id, 'new'), 'half');
+		assert.equal(await vault.publish(home, first), 'published');
+		assert.equal(readFileSync(path.join(home, 'inbox/first.md'), 'utf8'), first.content);
+
+		// right after the link
+		const second = planned('second.md');
+		writeFileSync(marker(second.id, 'new'), second.content);
+		linkSync(marker(second.id, 'new'), path.join(home, 'inbox/second.md'));
+		assert.equal(await vault.publish(home, second), 'published');
+
+		// published, the database never heard, and meanwhile the person edited, moved or deleted it
+		for (const change of [
+			(file: string) => writeFileSync(file, 'edited'),
+			(file: string) => renameSync(file, path.join(home, 'ideas/moved.md')),
+			(file: string) => unlinkSync(file)
+		]) {
+			const note = planned('third.md');
+			await vault.publish(home, note);
+			change(path.join(home, 'inbox/third.md'));
+			const before = inbox();
+			assert.equal(await vault.publish(home, note), 'published');
+			assert.deepEqual(inbox(), before);
+			rmSync(path.join(home, 'inbox/third.md'), { force: true });
+		}
+		assert.deepEqual(inbox(), ['first.md', 'second.md', 'water-the-plants.md']);
+	});
+
+	it('refuses an inbox or marker folder that leads elsewhere', async () => {
+		for (const name of ['inbox', vault.MARKERS]) {
+			rmSync(path.join(home, name), { recursive: true, force: true });
+			mkdirSync(path.join(dir, 'elsewhere'), { recursive: true });
+			symlinkSync(path.join(dir, 'elsewhere'), path.join(home, name));
+			await assert.rejects(vault.publish(home, planned()), vault.VaultError);
+			await assert.rejects(vault.remove(home, planned()), vault.VaultError);
+			assert.deepEqual(readdirSync(path.join(dir, 'elsewhere')), []);
+			unlinkSync(path.join(home, name));
+		}
+	});
+
+	it('sweeps the markers nobody needs', async () => {
+		const [kept, done] = [planned('a.md'), planned('b.md')];
+		await vault.publish(home, kept);
+		await vault.publish(home, done);
+		writeFileSync(marker(randomUUID(), 'undo'), 'a note being undone');
+		await vault.sweepMarkers(home, async () => new Set([kept.id]));
+		assert.equal(markers().length, 2);
+		assert.ok(existsSync(marker(kept.id, 'done')));
+	});
+});
+
+describe('undo', () => {
+	it('removes the note only while it is what was created', async () => {
+		const note = planned();
+		await vault.publish(home, note);
+		assert.equal(await vault.remove(home, note), 'removed');
+		assert.equal(await vault.remove(home, note), 'missing');
+		assert.deepEqual(inbox(), ['water-the-plants.md']);
+
+		const edited = planned('edited.md');
+		await vault.publish(home, edited);
+		writeFileSync(path.join(home, 'inbox/edited.md'), 'mine now');
+		assert.equal(await vault.remove(home, edited), 'changed');
+		assert.equal(readFileSync(path.join(home, 'inbox/edited.md'), 'utf8'), 'mine now');
+	});
+
+	it('does not follow a link put in its place', async () => {
+		const note = planned();
+		writeFileSync(path.join(dir, 'outside.md'), note.content);
+		symlinkSync(path.join(dir, 'outside.md'), path.join(home, 'inbox', note.file));
+		assert.equal(await vault.remove(home, note), 'changed');
+		assert.ok(existsSync(path.join(dir, 'outside.md')));
+	});
+
+	it('goes on after a crash half way, and puts back an edit it finds there', async () => {
+		const note = planned();
+		mkdirSync(path.join(home, vault.MARKERS));
+		writeFileSync(marker(note.id, 'undo'), note.content);
+		assert.equal(await vault.remove(home, note), 'removed');
+
+		writeFileSync(marker(note.id, 'undo'), 'edited at the last moment');
+		assert.equal(await vault.remove(home, note), 'changed');
+		const back = () => readFileSync(path.join(home, 'inbox', note.file), 'utf8');
+		assert.equal(back(), 'edited at the last moment');
+
+		// and with the name in use again, both stay
+		writeFileSync(marker(note.id, 'undo'), 'second edit');
+		assert.equal(await vault.remove(home, note), 'changed');
+		assert.equal(back(), 'edited at the last moment');
+		assert.equal(inbox().length, 3);
+	});
+});

@@ -11,6 +11,9 @@
 		phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
 		play: '<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/>',
 		pause: '<path d="M8.5 6v12M15.5 6v12"/>',
+		folder: '<path d="M3.5 18.5v-13h6l2 2.5h9v10.5h-17Z"/>',
+		out: '<path d="M8 16 17 7M9.5 7H17v7.5"/>',
+		undo: '<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>',
 		gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>'
 	};
 

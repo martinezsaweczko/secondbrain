@@ -55,9 +55,9 @@ Required by the user: an admin panel with a button to allow or block each person
 3. **Write notes:** Claude uses the vault's skills plus a new `voice-to-notes` skill to choose a template, tags and links.
 4. **Review:** the app shows which notes were created, with undo.
 
-Job states: `uploaded -> transcribing -> review -> approved -> writing -> done / failed`
+Recording states: `uploaded -> transcribing -> review -> approved`, or `failed`. Notes of an approved text have their own: `queued -> writing -> done / failed`, then `undoing -> undone`.
 
-The queue is a MySQL table. Transcription runs in a `transcriber` process: the app's own image with a different start command, because it does not need the vault. The vault pod's worker only takes `approved` jobs. Until the worker exists, approved transcripts wait in `approved`.
+The queues are MySQL tables. Transcription runs in a `transcriber` process: the app's own image with a different start command, because it does not need the vault. Notes have a table of their own, `note_jobs`, and the `worker` image. A job row exists only when the vault's owner pressed "Create notes", so texts approved earlier, and other people's, are never picked up.
 
 ## Containers (proposed)
 
@@ -77,7 +77,7 @@ Phone --HTTPS--> API gateway --> web (Svelte) --> MySQL (transcripts + jobs)
 |---|---|---|
 | web | Ours, based on `newspaper`'s Containerfile | Recordings volume (CephFS) |
 | whisper | `faster-whisper` server | Volume for the model |
-| worker | Ours: Node + Claude agent | Shared vault volume + recordings volume (CephFS) |
+| worker | Ours: Node + Claude agent | Shared vault volume. The text comes from MySQL, so no recordings volume |
 | sync | Ours: Node + Obsidian Headless | Vault volume + login data |
 | MySQL | The user's existing server, `mysql.martinez-saweczko.es` | Already managed by the user |
 
@@ -94,6 +94,22 @@ Phone --HTTPS--> API gateway --> web (Svelte) --> MySQL (transcripts + jobs)
   - No backups were found in the repo.
 - Only `web` is reachable from outside the cluster, at `https://secondbrain.martinez-saweczko.es` (user decision, 2026-12-25), through the existing API gateway.
 - GitHub Actions builds amd64 images and pushes them to GHCR, as `newspaper` does (confirmed by the user, 2026-12-25). If the images are private, the cluster needs an image pull secret.
+
+## Notes worker
+
+Built in `worker/`; see `worker/README.md`.
+
+- Claude never touches the vault. It works in a private copy without hidden folders, blocked folders and links. Code checks what it wrote and publishes it.
+- The notes are stored in MySQL before the first file is written. A retry continues with them, so a crash neither duplicates nor loses a note.
+- A note appears whole or not at all (hard link), and never replaces a file. If the name is taken, it becomes `name-2.md`.
+- Undo runs in the worker and removes a note only if its hash is unchanged.
+- Notes that would load or run something in Obsidian are refused: web images, HTML, Dataview and Templater code. A clipping could otherwise make a note that sends data out when it is opened.
+- `VAULT_OWNER_EMAIL` (web and worker) names the one person the vault belongs to. Other people's texts stay texts, and the app says so.
+- `BLOCKED_FOLDERS` (worker) hides folders from every tool. Notes elsewhere that mention a blocked folder are still readable.
+- `VAULT_NAME` (web) turns on "Open in Obsidian". Set it only once sync is two-way.
+- Cost, duration and tokens of each run are in `note_runs`. MySQL also keeps the text of each created note.
+- **`pull-only` sync does not send new notes to Obsidian.** They stay in the server's copy. Reaching the real vault needs `bidirectional`, which is the user's decision.
+- The worker must run as user 10001, like `sync`, with one replica.
 
 ## Vault sync
 
@@ -112,8 +128,8 @@ Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian
 ## Claude and skills (proposed)
 
 - The worker uses the Claude Agent SDK, not the plain Messages API. Skills on the plain API run in Anthropic's own container, which cannot reach the vault copy. The SDK runs in our container and reads `CLAUDE.md` and skills from disk.
-- Working folder: the vault copy, so the vault's `CLAUDE.md` and `templates/` apply and later changes to them arrive through Sync.
-- Skills shipped in the image: the vault's `obsidian-markdown`, plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
+- Working folder: a private copy of the vault for each run, so `templates/` apply and later changes arrive through Sync. The SDK loads no settings from it; the worker passes the text of the root `CLAUDE.md` itself.
+- Skills shipped in the image: `obsidian-markdown` (from its public MIT repository), plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
 - `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The first version only creates files in `inbox/`, so it links from the new note and suggests the rest.
 - Tools: read and search the vault, create files in `inbox/`. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
 - Limit turns and cost for each run (`maxTurns`, `maxBudgetUsd`). Start with Sonnet 5.6.
@@ -131,7 +147,7 @@ Built in `whisper/`; see `whisper/README.md` for usage and results. The model is
 
 - The first version only creates notes in `inbox/` and never edits existing notes.
 - Blocked folders are a setting for each vault, empty by default (user decision, 2026-12-25). The tools enforce it for both Save and Ask, not only the prompt. Anything the agent reads goes to the AI provider.
-- Take a Git snapshot of the server's vault copy before each run. Undo depends on this.
+- No Git snapshot is needed: the worker only creates files, and Undo compares a stored hash.
 
 ## Code to reuse (sibling folders in `/home/david/Externo`)
 

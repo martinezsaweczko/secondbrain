@@ -19,6 +19,9 @@ wait as "Uploaded, waiting its turn". It reads `app/.env` like `pnpm dev`, and b
 
 The first start of Whisper downloads its model, which takes a while.
 
+Set `VAULT_OWNER_EMAIL` in `.env` and that person's approved texts become jobs for the notes worker
+(`../worker`). The web app only leaves jobs in MySQL; it never touches the vault.
+
 ## Containers
 
 ```sh

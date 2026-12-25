@@ -5,6 +5,7 @@
 import { maxMinutes } from '../recording.ts';
 import { parseAdminEmails } from './auth/accounts.ts';
 import { GOOGLE_ISSUER } from './auth/oidc.ts';
+import { parseVaultOwner } from './notes/owner.ts';
 
 export interface Env {
 	DATABASE_URL?: string;
@@ -17,6 +18,8 @@ export interface Env {
 	GOOGLE_ISSUER?: string;
 	RECORDINGS_DIR?: string;
 	MAX_AUDIO_MINUTES?: string;
+	VAULT_OWNER_EMAIL?: string;
+	VAULT_NAME?: string;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -61,6 +64,10 @@ export function readSettings(env: Env, dev: boolean) {
 		publicOrigin: origin.origin,
 		sessionSecret: secret,
 		cookieSecure: cookieSecure(env.COOKIE_SECURE, dev),
+		/** The one person whose texts become notes; null: nobody's. */
+		vaultOwner: parseVaultOwner(env.VAULT_OWNER_EMAIL),
+		/** As Obsidian calls it, for links that open a note. Null: no such links. */
+		vaultName: env.VAULT_NAME?.trim() || null,
 		adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
 		google:
 			clientId && clientSecret

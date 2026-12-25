@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import { createGate, MAX_NOTES, noteProblem, type Gate } from '../src/gate.ts';
+import { parseBlocked, readSettings } from '../src/settings.ts';
+
+const skillsDir = path.resolve(import.meta.dirname, '../skills');
+let dir: string;
+let copy: string;
+let gate: Gate;
+
+beforeEach(() => {
+	dir = mkdtempSync(path.join(os.tmpdir(), 'sb-gate-'));
+	copy = path.join(dir, 'vault');
+	for (const folder of ['inbox/sub', 'ideas', '.obsidian']) {
+		mkdirSync(path.join(copy, folder), { recursive: true });
+	}
+	writeFileSync(path.join(dir, 'outside.md'), 'secret');
+	writeFileSync(path.join(copy, 'ideas/plan.md'), 'x');
+	writeFileSync(path.join(copy, 'inbox/old.md'), 'x');
+	writeFileSync(path.join(copy, '.obsidian/app.json'), '{}');
+	symlinkSync(path.join(dir, 'outside.md'), path.join(copy, 'ideas/link.md'));
+	symlinkSync(dir, path.join(copy, 'ideas/up'));
+	symlinkSync('/nowhere', path.join(copy, 'inbox/dangling.md'));
+	gate = createGate({ copy, skillsDir, skills: ['secondbrain:voice-to-notes'], secret: 'sk-1' });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const refuses = (tool: string, input: unknown) =>
+	assert.notEqual(gate.check(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+const allows = (tool: string, input: unknown) =>
+	assert.equal(gate.check(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+const note = (file_path: string, content = '# A note') => ({ file_path, content });
+
+describe('reading', () => {
+	it('allows the notes of the copy and the shipped skills', () => {
+		allows('Read', { file_path: 'ideas/plan.md' });
+		allows('Read', { file_path: path.join(copy, 'ideas/plan.md'), limit: 5 });
+		allows('Read', { file_path: path.join(skillsDir, 'voice-to-notes/SKILL.md') });
+		allows('Glob', { pattern: '**/*.md' });
+		allows('Grep', { pattern: 'x|y', path: 'ideas', glob: '*.{md,txt}', '-i': true });
+	});
+
+	it('refuses everything outside, hidden, linked or not there', () => {
+		for (const file_path of [
+			'../outside.md',
+			path.join(dir, 'outside.md'),
+			'/etc/passwd',
+			'/proc/self/environ',
+			`/proc/${process.ppid}/environ`,
+			'ideas/link.md',
+			'ideas/up/outside.md',
+			'.obsidian/app.json',
+			'ideas/../.obsidian/app.json',
+			'nothing.md',
+			'ideas/plan.md\0',
+			7,
+			undefined
+		]) {
+			refuses('Read', { file_path });
+			if (file_path !== undefined) refuses('Grep', { pattern: 'x', path: file_path });
+			if (file_path !== undefined) refuses('Glob', { pattern: '*', path: file_path });
+		}
+		for (const pattern of ['../*', '/etc/*', 'a/../../*', '{..,ideas}/*', '~/*', undefined]) {
+			refuses('Glob', { pattern });
+			if (pattern) refuses('Grep', { pattern: 'x', glob: pattern });
+		}
+	});
+});
+
+describe('writing', () => {
+	it('allows new notes in the inbox, once each', () => {
+		allows('Write', note('inbox/new-note.md'));
+		allows('Write', note(path.join(copy, 'inbox/second.md')));
+		refuses('Write', note('inbox/new-note.md'));
+		assert.deepEqual([...gate.written], ['new-note.md', 'second.md']);
+	});
+
+	it('refuses any other place or name', () => {
+		for (const file of [
+			'inbox/old.md',
+			'inbox/dangling.md',
+			'inbox/sub/a.md',
+			'inbox/../ideas/a.md',
+			'inbox/../inbox/a.md',
+			'ideas/a.md',
+			'a.md',
+			'../a.md',
+			'/tmp/a.md',
+			path.join(dir, 'a.md'),
+			'ideas/up/a.md',
+			'inbox/.hidden.md',
+			'inbox/.obsidian/a.md',
+			'inbox/a.txt',
+			'inbox/a.md.js',
+			'inbox/A Note.md',
+			'inbox/-a.md',
+			'inbox/con.md',
+			'inbox/a\n.md',
+			'inbox/a\\b.md',
+			`inbox/${'a'.repeat(120)}.md`,
+			'inbox',
+			''
+		]) {
+			refuses('Write', note(file));
+		}
+		assert.equal(gate.written.size, 0);
+	});
+
+	it('refuses an inbox that is a link', () => {
+		rmSync(path.join(copy, 'inbox'), { recursive: true });
+		symlinkSync(dir, path.join(copy, 'inbox'));
+		refuses('Write', note('inbox/a.md'));
+	});
+
+	it('limits number and size', () => {
+		refuses('Write', note('inbox/big.md', 'a'.repeat(70_000)));
+		for (let i = 0; i < MAX_NOTES; i++) allows('Write', note(`inbox/n${i}.md`));
+		refuses('Write', note('inbox/one-more.md'));
+	});
+
+	it('refuses text that would load or run something, or holds the key', () => {
+		for (const content of [
+			'![x](https://example.com/?q=secret)',
+			'![a[b]](https://example.com/x.png)',
+			'![x][ref]\n\n[ref]: https://example.com/x.png',
+			'![[https://example.com/x]]',
+			'<img src=x>',
+			'</p><iframe src="x">',
+			'```dataviewjs\nx\n```',
+			'~~~ js-engine\nx\n~~~',
+			'`$= dv.x`',
+			'<% tp.system.x() %>',
+			'the key is sk-1',
+			'\0',
+			'  ',
+			undefined
+		]) {
+			assert.notEqual(noteProblem(content, 'sk-1'), null, String(content));
+		}
+		for (const content of [
+			'# T\n\n![[plan]] [site](https://example.com) <https://example.com> 3 < 4, a < b',
+			'```json\n{}\n```\n- [ ] ¡Hola! `código`',
+			'Wow! [[plan]]'
+		]) {
+			assert.equal(noteProblem(content, 'sk-1'), null, content);
+		}
+	});
+});
+
+describe('everything else', () => {
+	it('refuses unknown tools, parameters and skills', () => {
+		for (const tool of [
+			'Bash',
+			'Edit',
+			'NotebookEdit',
+			'WebFetch',
+			'WebSearch',
+			'Agent',
+			'Task',
+			'mcp__x__y',
+			'NewTool',
+			'constructor',
+			'__proto__',
+			'undefined'
+		]) {
+			refuses(tool, {});
+		}
+		refuses('Read', { file_path: 'ideas/plan.md', follow: true });
+		refuses('Read', null);
+		refuses('Write', [note('inbox/a.md')]);
+		refuses('Skill', { skill: 'update-config' });
+		refuses('Skill', {});
+		allows('Skill', { skill: 'secondbrain:voice-to-notes' });
+		allows('StructuredOutput', { anything: 1 });
+	});
+});
+
+describe('settings', () => {
+	const env = {
+		DATABASE_URL: 'mysql://x',
+		VAULT_OWNER_EMAIL: ' Ana@Example.com ',
+		ANTHROPIC_API_KEY: 'k'
+	};
+	it('reads the owner and the limits', () => {
+		const settings = readSettings(env);
+		assert.equal(settings.owner, 'ana@example.com');
+		assert.equal(settings.model, 'claude-sonnet-5-6');
+		assert.deepEqual(settings.blocked, []);
+		assert.equal(readSettings({ DATABASE_URL: 'x' }).owner, null);
+	});
+	it('refuses what is missing or cannot work', () => {
+		assert.throws(() => readSettings({ ...env, ANTHROPIC_API_KEY: '' }));
+		assert.throws(() => readSettings({ ...env, VAULT_OWNER_EMAIL: 'a@x.com,b@x.com' }));
+		assert.throws(() => readSettings({ ...env, NOTES_MAX_COST_USD: '-1' }));
+		assert.throws(() => readSettings({ ...env, NOTES_TIMEZONE: 'Mars/Base' }));
+		for (const bad of ['../x', '/finances', 'a//b', './a']) assert.throws(() => parseBlocked(bad));
+		assert.deepEqual(parseBlocked(' Finances/ ,projects/Kitchen,'), [
+			'finances',
+			'projects/kitchen'
+		]);
+	});
+});

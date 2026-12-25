@@ -55,6 +55,7 @@ services:
       DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
       PUBLIC_ORIGIN: http://localhost:3000
       MAX_AUDIO_MINUTES: ${MAX_AUDIO_MINUTES:-60}
+      ANTHROPIC_API_KEY: "" # the worker's alone, also if app/.env still has one
     volumes:
       - recordings:/data/recordings
     ports:
@@ -77,6 +78,45 @@ services:
       MAX_AUDIO_MINUTES: ${MAX_AUDIO_MINUTES:-60}
     volumes:
       - recordings:/data/recordings
+
+  # Turns approved texts into notes, in an INVENTED vault: podman compose --profile notes up -d
+  # Uses the Claude API, so it needs worker/.env (see worker/.env.example).
+  # Never give it the `vault` volume below: that one holds the real notes.
+  worker:
+    profiles: ["notes"]
+    build:
+      context: .
+      dockerfile: worker/Containerfile
+    image: localhost/secondbrain-worker
+    container_name: secondbrain-worker
+    depends_on:
+      mysql:
+        condition: service_healthy
+      test-vault:
+        condition: service_completed_successfully
+    env_file:
+      - path: ./worker/.env
+        required: false
+    environment:
+      DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
+      VAULT_DIR: /vault
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges"]
+    volumes:
+      - test-vault:/vault
+
+  # Fills the throwaway vault, once, and never replaces what is there.
+  test-vault:
+    profiles: ["notes"]
+    image: localhost/secondbrain-worker
+    network_mode: none
+    command: ["cp", "-rn", "/seed/.", "/vault/"]
+    volumes:
+      - ./worker/seed:/seed:ro,z
+      - test-vault:/vault
 
   # A copy of the Obsidian vault. Only starts when asked for: podman compose --profile vault up sync
   # Never mount a folder that the desktop app also syncs.
@@ -102,6 +142,8 @@ volumes:
     name: secondbrain-mysql-data
   recordings:
     name: secondbrain-recordings
+  test-vault:
+    name: secondbrain-test-vault
   vault:
     name: secondbrain-vault
   sync-state:

@@ -38,7 +38,9 @@ export const strings = {
 	home: {
 		emptyTitle: 'Nothing recorded yet',
 		emptyText: 'Tap the button and talk in English, Spanish or both.',
-		emptyNext: 'You’ll get the text to check and save. Notes come later: they aren’t built yet.'
+		emptyNext: 'You check the text, then Claude turns it into notes in your vault.',
+		emptyNextNoVault:
+			'You’ll get the text to check and save. No vault is connected to your account, so it stays as text.'
 	},
 
 	dock: {
@@ -113,8 +115,14 @@ export const strings = {
 		working: 'Working on it',
 		uploading: 'Uploading…',
 		savedToday: 'Saved today',
-		keptNote: 'Notes aren’t built yet. Your text is kept and will become notes later.',
 		kept: 'Text kept',
+		textsOnly: 'Texts without notes',
+		notes: (n: number) => (n === 1 ? '1 note' : `${n} notes`),
+		notesQueued: 'Waiting to be written',
+		writing: 'Writing notes…',
+		undoing: 'Removing notes…',
+		notesFailed: 'Couldn’t write the notes',
+		becameNotes: 'Your notes are ready.',
 		recording: (time: string) => `Recording, ${time}`,
 		ready: 'Ready to review',
 		failed: 'Couldn’t transcribe',
@@ -150,7 +158,11 @@ export const strings = {
 	review: {
 		title: 'Check the text',
 		label: 'Transcript',
-		consequence: 'Keeps the text and deletes the audio. Notes will be made from it later.',
+		consequence: (hasAudio: boolean) =>
+			hasAudio ? 'Sends the text to Claude, deletes the audio.' : 'Sends the text to Claude.',
+		consequenceNoVault: (hasAudio: boolean) =>
+			`Keeps the text${hasAudio ? ' and deletes the audio' : ''}. No vault is connected to your account, so no notes are made.`,
+		create: 'Create notes',
 		save: 'Save text',
 		discard: 'Discard…',
 		noSpeech: 'No words were heard. Listen, then type them or discard the recording.',
@@ -166,7 +178,7 @@ export const strings = {
 			yes: 'Discard',
 			no: 'Keep it'
 		},
-		saved: 'Text saved. It will become notes later.',
+		saved: 'Text saved.',
 		discarded: 'Recording discarded',
 		offline: 'That didn’t reach the server. Your text is still here: try again.'
 	},
@@ -201,7 +213,71 @@ export const strings = {
 
 	saved: {
 		title: 'Text kept',
-		text: 'The audio is deleted. Notes aren’t built yet: this text will become notes later.'
+		noVault:
+			'The audio is deleted. No vault is connected to your account, so this stays as text and no notes are made.',
+		canCreate: 'No notes were made from this text. Claude can write them now.',
+		create: 'Create notes'
+	},
+
+	writing: {
+		title: 'Writing your notes',
+		queuedTitle: 'Waiting to be written',
+		now: 'Choosing titles, tags and links…',
+		started: (seconds: number) => `Started ${seconds} s ago`,
+		queued: 'Waiting its turn',
+		retrying: 'The last try didn’t work. It will be tried again by itself.',
+		away: 'You can close this and come back. The notes will show up here.',
+		vault:
+			'The vault can’t be reached right now. Your text is kept, and the notes are written when it’s back.',
+		unanswered:
+			'The part that works on your vault isn’t answering. Nothing is lost: it goes on when it’s back.',
+		undoTitle: 'Removing the notes',
+		undoNow: 'Checking that they haven’t changed, then removing them…'
+	},
+
+	notes: {
+		title: (n: number) => (n === 1 ? '1 note created' : `${n} notes created`),
+		keptTitle: (n: number) => (n === 1 ? '1 note kept' : `${n} notes kept`),
+		whole: 'Whole note',
+		linksTo: (names: string) => `Links to ${names}`,
+		open: 'Open in Obsidian',
+		openNamed: (title: string) => `Open ${title} in Obsidian`,
+		sync: 'Not in Obsidian yet? Give it a moment to sync.',
+		noSync:
+			'These notes are in the server’s copy of your vault. This app isn’t set up to open them in Obsidian yet.',
+		suggestions: 'Claude suggests',
+		suggestionsHelp: 'Nothing here was done. It’s up to you.',
+		heard: 'What you said',
+		done: 'Done',
+		undo: 'Undo',
+		undoFailed: 'Couldn’t undo. The notes are still in your vault: try again.',
+		changed: 'You changed this note after it was created, so it was kept.',
+		removed: 'Removed.',
+		missing: 'It’s no longer in the inbox. If you moved or renamed it, it’s still in your vault.',
+		undoneTitle: (n: number) =>
+			n === 1 ? 'Note removed' : n === 2 ? 'Both notes removed' : `All ${n} notes removed`,
+		undone: 'Your vault is as it was before. The text is still here if you want to try again.',
+		undoneMissing: (n: number) =>
+			`${n === 1 ? '1 note was' : `${n} notes were`} no longer in the inbox. If you moved or renamed them, they’re still in your vault. The text is still here if you want to try again.`,
+		edit: 'Edit the text'
+	},
+
+	writeFailed: {
+		title: 'Couldn’t write the notes',
+		nothing: 'Nothing was added to your vault. Your text is kept.',
+		partly:
+			'Some notes may already be in your vault. Your text is kept, and trying again won’t create them twice.',
+		reasons: {
+			claude: 'Claude couldn’t be reached, or answered with an error.',
+			setup:
+				'Claude refused the request. The key, the credit or the model needs a look by the admin.',
+			timeout: 'It took too long.',
+			limit: 'It needed more than one recording may use.',
+			empty: 'Claude found nothing in the text to write down.',
+			other: 'Something went wrong.'
+		},
+		retry: 'Try again',
+		edit: 'Edit text'
 	},
 
 	nothingOpen: { title: 'Nothing open', text: 'Pick a recording, or make a new one.' },

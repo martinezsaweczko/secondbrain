@@ -857,6 +857,54 @@
 		white-space: pre-line;
 		overflow-wrap: anywhere;
 	}
+	.note {
+		padding: 16px 0;
+		overflow-wrap: anywhere;
+	}
+	.note + .note {
+		border-top: 1px solid var(--t-line);
+	}
+	.note p {
+		margin-top: 4px;
+	}
+	.note .gist {
+		white-space: pre-line;
+		display: -webkit-box;
+		-webkit-line-clamp: 5;
+		line-clamp: 5;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+	.note .meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 2px 14px;
+		margin-top: 8px;
+		font-size: 15px;
+		color: var(--t-ink-soft);
+	}
+	.note .meta span {
+		display: inline-flex;
+		gap: 5px;
+		align-items: center;
+	}
+	.note .btn {
+		margin-top: 12px;
+	}
+	.more > summary {
+		display: flex;
+		align-items: center;
+		min-height: 44px;
+		font-weight: 600;
+		cursor: pointer;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+		text-decoration-thickness: 1px;
+	}
+	.note .more > .said {
+		background: var(--t-ground);
+		font-size: 16px;
+	}
 	.alert {
 		padding: 16px;
 		border-radius: 18px;

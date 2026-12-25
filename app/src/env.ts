@@ -16,5 +16,7 @@ export const variables = defineEnvVars({
 	GOOGLE_CLIENT_SECRET: optional('Google OAuth client secret.'),
 	GOOGLE_ISSUER: optional('Local testing only: another OpenID issuer on this machine.'),
 	RECORDINGS_DIR: optional('Where audio is kept until its transcript is saved.'),
-	MAX_AUDIO_MINUTES: optional('Longest recording, 60 unless set. Keep equal to Whisper’s.')
+	MAX_AUDIO_MINUTES: optional('Longest recording, 60 unless set. Keep equal to Whisper’s.'),
+	VAULT_OWNER_EMAIL: optional('The one person whose texts become notes. Unset: nobody’s.'),
+	VAULT_NAME: optional('The vault’s name in Obsidian, once notes sync to it. Unset: no links.')
 });

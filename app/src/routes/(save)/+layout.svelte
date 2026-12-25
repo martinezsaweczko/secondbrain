@@ -19,12 +19,19 @@
 	const home = $derived(page.route.id === '/(save)' && !recorder.screen);
 	const problem = $derived(recorder.screen && recorder.screen.kind !== 'interrupted');
 	const busy = $derived(
-		data.items.some((i) => i.state === 'uploaded' || i.state === 'transcribing')
+		data.items.some(
+			(i) =>
+				i.state === 'uploaded' ||
+				i.state === 'transcribing' ||
+				(i.notesState && ['queued', 'writing', 'undoing'].includes(i.notesState))
+		)
 	);
 	const title = $derived(
 		local.takes.some((t) => t.progress !== null)
 			? strings.list.uploading
-			: data.items.some((i) => i.state === 'review' || i.state === 'failed') || local.takes.length
+			: data.items.some(
+						(i) => i.state === 'review' || i.state === 'failed' || i.notesState === 'failed'
+				  ) || local.takes.length
 				? strings.list.needsYou
 				: busy
 					? strings.list.working
@@ -58,11 +65,15 @@
 	});
 
 	let ready = new Set<string>();
+	let written = new Set<string>();
 	let first = true;
 	$effect(() => {
 		const now = new Set(data.items.filter((i) => i.state === 'review').map((i) => i.id));
 		if (!first && [...now].some((id) => !ready.has(id))) say(strings.list.becameReady);
 		ready = now;
+		const done = new Set(data.items.filter((i) => i.notesState === 'done').map((i) => i.id));
+		if (!first && [...done].some((id) => !written.has(id))) say(strings.list.becameNotes);
+		written = done;
 		first = false;
 	});
 </script>
@@ -87,7 +98,7 @@
 		</header>
 		<!-- one main per page: the list at home, else the open pane -->
 		<svelte:element this={home ? 'main' : 'div'} class="main">
-			<RecordingList items={data.items} {home} />
+			<RecordingList items={data.items} {home} owner={data.ownsVault} />
 		</svelte:element>
 	{/snippet}
 	<svelte:element this={home ? 'div' : 'main'} class="open">

@@ -14,6 +14,7 @@
 	import Confirm from './Confirm.svelte';
 	import Icon from './Icon.svelte';
 	import LocalTime from './LocalTime.svelte';
+	import NotesPane from './NotesPane.svelte';
 	import Player from './Player.svelte';
 	import VoicePage from './VoicePage.svelte';
 	import Writing from './Writing.svelte';
@@ -31,7 +32,9 @@
 	let confirming = $state(false);
 
 	/** Stays on the screen, text and all, when the request does not get through. */
-	const send: SubmitFunction = () => {
+	const send: SubmitFunction = ({ formData }) => {
+		// so that "tomorrow" in the text is this person's tomorrow
+		formData.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 		sending = true;
 		problem = '';
 		const id = open.id;
@@ -51,6 +54,7 @@
 	let ticked = $state(0);
 	$effect(() => {
 		void open.busyFor;
+		void open.notes;
 		ticked = 0;
 		const timer = setInterval(() => ticked++, 1000);
 		return () => clearInterval(timer);
@@ -115,14 +119,18 @@
 			oninput={() => drafts.set(open.id, text)}></textarea>
 	</div>
 	<form class="bar" id="save" method="POST" action="{href}?/save" use:enhance={send}>
-		<p class="small soft" id="consequence">{strings.review.consequence}</p>
+		<p class="small soft" id="consequence">
+			{open.notes.owner
+				? strings.review.consequence(open.hasAudio)
+				: strings.review.consequenceNoVault(open.hasAudio)}
+		</p>
 		<button
 			type="submit"
 			class="btn save"
 			aria-describedby="consequence"
 			disabled={sending || !text.trim()}
 		>
-			{strings.review.save}
+			{open.notes.owner ? strings.review.create : strings.review.save}
 		</button>
 		{@render discardButton()}
 	</form>
@@ -144,11 +152,16 @@
 		{@render discardButton()}
 	</div>
 {:else if open.state === 'approved'}
-	<div class="main stack">
-		{@render heading(strings.saved.title)}
-		<p>{strings.saved.text}</p>
-		<div class="said" lang={open.language}>{open.transcript}</div>
-	</div>
+	<NotesPane
+		{open}
+		{href}
+		{level}
+		{send}
+		{sending}
+		{trouble}
+		{ticked}
+		ondiscard={() => (confirming = true)}
+	/>
 {:else}
 	{@const t = strings.transcribing}
 	{@const busy = open.state === 'transcribing'}
@@ -189,7 +202,7 @@
 	</div>
 {/if}
 
-{#if open.state !== 'approved'}
+{#if open.state !== 'approved' || open.notes.state === 'undone'}
 	<form id="discard" method="POST" action="{href}?/discard" use:enhance={send}></form>
 {/if}
 

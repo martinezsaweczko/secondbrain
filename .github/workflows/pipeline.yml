@@ -65,6 +65,14 @@ jobs:
       - run: pnpm test
       - name: No known vulnerabilities in production dependencies
         run: pnpm audit --prod
+      # the worker uses the app's queue code, and a stand-in for the Claude API
+      - name: Notes worker
+        working-directory: worker
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm check
+          pnpm test
+          pnpm audit --prod
 
   image:
     if: github.event_name != 'pull_request'
@@ -80,10 +88,13 @@ jobs:
           - { name: secondbrain, folder: app }
           - { name: secondbrain-whisper, folder: whisper }
           - { name: secondbrain-sync, folder: sync }
+          # shares code with the app, so it is built from the project folder
+          - { name: secondbrain-worker, folder: worker, context: . }
     env:
       LOCAL: localhost/${{ matrix.name }}:ci
       IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
       FOLDER: ${{ matrix.folder }}
+      CONTEXT: ${{ matrix.context || matrix.folder }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +109,7 @@ jobs:
           podman build --format docker \
             --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
             --label org.opencontainers.image.revision="${GITHUB_SHA}" \
-            -t "$LOCAL" "$FOLDER"
+            -t "$LOCAL" -f "$FOLDER/Containerfile" "$CONTEXT"
 
       # the smoke test runs the fake Google provider on the runner
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -126,6 +137,10 @@ jobs:
           status=0
           podman run --rm "$LOCAL" || status=$?
           [ "$status" -eq 3 ]
+
+      - name: Smoke test the worker, without a network or an API key
+        if: matrix.folder == 'worker'
+        run: worker/scripts/smoke-image.sh "$LOCAL"
 
       - name: Publish
         if: github.ref_type == 'tag'

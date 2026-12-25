@@ -2,6 +2,7 @@
 import { MAX_AUDIO_BYTES, MAX_LEVELS, stamp, UUID } from '#lib/recording.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
+import { ownsVault } from '#lib/server/notes/view.ts';
 import { UploadError } from '#lib/server/recordings/files.ts';
 import { requireUser } from '#lib/server/recordings/guard.ts';
 import { list, Refused, store } from '#lib/server/recordings/repo.ts';
@@ -56,6 +57,6 @@ export const POST: RequestHandler = async ({ request, locals }) => {
  */
 export const GET: RequestHandler = async ({ locals }) => {
 	const user = requireUser(locals);
-	const rows = await list(db(), user.id);
+	const rows = await list(db(), user.id, ownsVault(user));
 	return json({ userId: user.id, stamp: stamp(rows) });
 };

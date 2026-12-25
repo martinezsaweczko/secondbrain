@@ -6,6 +6,7 @@
 import {
 	char,
 	datetime,
+	decimal,
 	index,
 	int,
 	mediumtext,
@@ -61,8 +62,9 @@ export const sessions = mysqlTable(
 );
 
 /**
- * `writing` and `done` come with the notes. `discarded` is what is left of a discarded recording:
- * no text and no audio, only its ids, so that a repeated upload cannot bring it back.
+ * After `approved` the notes have a queue of their own (`note_jobs`). `discarded` is what is left
+ * of a discarded recording: no text and no audio, only its ids, so that a repeated upload cannot
+ * bring it back.
  */
 export const RECORDING_STATES = [
 	'uploaded',
@@ -112,3 +114,99 @@ export const recordings = mysqlTable(
 );
 
 export type RecordingRow = typeof recordings.$inferSelect;
+
+/**
+ * `queued` and `writing` are the way to `done`; `undoing` is the way from `done` to `undone`.
+ * Undo that could not remove everything goes back to `done`.
+ */
+export const NOTE_JOB_STATES = [
+	'queued',
+	'writing',
+	'done',
+	'failed',
+	'undoing',
+	'undone'
+] as const;
+export type NoteJobState = (typeof NOTE_JOB_STATES)[number];
+
+/**
+ * Turning one approved text into notes. A row exists only once someone asked for it, so texts
+ * approved before this feature, and those of people without a vault, are never picked up.
+ */
+export const noteJobs = mysqlTable(
+	'note_jobs',
+	{
+		recordingId: char('recording_id', { length: 36 })
+			.primaryKey()
+			.references(() => recordings.id, { onDelete: 'cascade' }),
+		state: mysqlEnum('state', NOTE_JOB_STATES).notNull().default('queued'),
+		attempts: int('attempts').notNull().default(0),
+		/** Who holds the lease. Every write of the worker is guarded by it. */
+		token: char('token', { length: 36 }),
+		/** While held: the end of the lease. While waiting: not before this time. */
+		leaseUntil: datetime('lease_until', { fsp: 3 }),
+		errorCode: varchar('error_code', { length: 32 }),
+		/** The person's time zone, so that "tomorrow" is their tomorrow. */
+		timezone: varchar('timezone', { length: 64 }),
+		/** Claude's suggestions, a JSON array of texts. */
+		suggestions: text('suggestions'),
+		requestedAt: datetime('requested_at', { fsp: 3 }).notNull(),
+		startedAt: datetime('started_at', { fsp: 3 }),
+		updatedAt: datetime('updated_at', { fsp: 3 }).notNull()
+	},
+	(table) => [index('note_jobs_state_lease_idx').on(table.state, table.leaseUntil)]
+);
+
+/**
+ * `planned`: decided, and perhaps in the vault already. `published`: in the vault. After Undo:
+ * `removed`; `changed`, edited since and so kept; `missing`, no longer where it was put.
+ */
+export const NOTE_STATUSES = ['planned', 'published', 'removed', 'changed', 'missing'] as const;
+export type NoteStatus = (typeof NOTE_STATUSES)[number];
+
+/** The notes of a job, stored before any reaches the vault: a crash resumes from here. */
+export const notes = mysqlTable(
+	'notes',
+	{
+		id: char('id', { length: 36 }).primaryKey(),
+		recordingId: char('recording_id', { length: 36 })
+			.notNull()
+			.references(() => noteJobs.recordingId, { onDelete: 'cascade' }),
+		position: int('position').notNull(),
+		/** The name in `inbox/`. */
+		file: varchar('file', { length: 120 }).notNull(),
+		title: varchar('title', { length: 200 }).notNull(),
+		content: mediumtext('content').notNull(),
+		/** Of the content as created: Undo removes only a file that still has it. */
+		sha256: char('sha256', { length: 64 }).notNull(),
+		status: mysqlEnum('status', NOTE_STATUSES).notNull().default('planned'),
+		createdAt: datetime('created_at', { fsp: 3 }).notNull()
+	},
+	(table) => [uniqueIndex('notes_recording_position_uq').on(table.recordingId, table.position)]
+);
+
+export type NoteRow = typeof notes.$inferSelect;
+
+/** What each run of Claude took. It holds no text. */
+export const noteRuns = mysqlTable(
+	'note_runs',
+	{
+		id: int('id').autoincrement().primaryKey(),
+		recordingId: char('recording_id', { length: 36 })
+			.notNull()
+			.references(() => recordings.id, { onDelete: 'cascade' }),
+		model: varchar('model', { length: 100 }).notNull(),
+		/** `ok` or an error code. */
+		outcome: varchar('outcome', { length: 32 }).notNull(),
+		durationMs: int('duration_ms').notNull(),
+		/** Null when the run was cut off before Claude Code reported it. */
+		costUsd: decimal('cost_usd', { precision: 10, scale: 6 }),
+		turns: int('turns'),
+		inputTokens: int('input_tokens'),
+		outputTokens: int('output_tokens'),
+		cacheReadTokens: int('cache_read_tokens'),
+		cacheWriteTokens: int('cache_write_tokens'),
+		createdAt: datetime('created_at', { fsp: 3 }).notNull()
+	},
+	(table) => [index('note_runs_recording_idx').on(table.recordingId)]
+);

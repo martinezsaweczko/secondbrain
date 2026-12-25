@@ -3,16 +3,26 @@
  * and filters by it, admins included: someone else's recording does not exist.
  */
 import { randomUUID } from 'node:crypto';
-import { and, count, desc, eq, gt, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { MAX_AUDIO_BYTES, MAX_PENDING, UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
-import { recordings, users, type RecordingRow } from '../db/schema.ts';
+import {
+	noteJobs,
+	notes,
+	recordings,
+	users,
+	type NoteJobState,
+	type RecordingRow
+} from '../db/schema.ts';
+import { newJob } from '../notes/repo.ts';
 import { receive, removeAudio } from './files.ts';
 
 /** How far back "Saved today" and the phone's clean-up look. The phone knows what today is. */
 const RECENT_MS = 48 * 3600_000;
 const KNOWN_MS = 30 * 24 * 3600_000;
 const TITLE_CHARS = 160;
+/** Shown until they are done with, not only on the day. */
+const UNSETTLED: NoteJobState[] = ['queued', 'writing', 'failed', 'undoing', 'undone'];
 
 const mine = (userId: number, id: string) =>
 	and(eq(recordings.userId, userId), eq(recordings.id, id));
@@ -132,7 +142,10 @@ export async function store(db: Db, dir: string, userId: number, upload: Upload)
 	}
 }
 
-export async function list(db: Db, userId: number) {
+/** `owner`: this person has the vault, so texts without notes are offered, however old. */
+export async function list(db: Db, userId: number, owner = false) {
+	const inVault = sql`(select count(*) from ${notes} where ${notes.recordingId} = ${recordings.id}
+		and ${notes.status} in ('published', 'changed'))`;
 	const rows = await db
 		.select({
 			id: recordings.id,
@@ -142,9 +155,15 @@ export async function list(db: Db, userId: number) {
 			approvedAt: recordings.approvedAt,
 			errorCode: recordings.errorCode,
 			title: sql<string | null>`left(${recordings.transcript}, ${TITLE_CHARS})`,
-			language: recordings.language
+			language: recordings.language,
+			notesState: noteJobs.state,
+			notesError: noteJobs.errorCode,
+			noteCount: sql<number>`${inVault}`.mapWith(Number),
+			noteTitle: sql<string | null>`(select ${notes.title} from ${notes}
+				where ${notes.recordingId} = ${recordings.id} order by ${notes.position} limit 1)`
 		})
 		.from(recordings)
+		.leftJoin(noteJobs, eq(noteJobs.recordingId, recordings.id))
 		.where(
 			and(
 				eq(recordings.userId, userId),
@@ -152,7 +171,10 @@ export async function list(db: Db, userId: number) {
 					inArray(recordings.state, ['uploaded', 'transcribing', 'review', 'failed']),
 					and(
 						eq(recordings.state, 'approved'),
-						gt(recordings.approvedAt, new Date(Date.now() - RECENT_MS))
+						or(
+							gt(recordings.approvedAt, new Date(Date.now() - RECENT_MS)),
+							owner ? or(isNull(noteJobs.state), inArray(noteJobs.state, UNSETTLED)) : undefined
+						)
 					)
 				)
 			)
@@ -219,7 +241,8 @@ async function refused(db: Db, userId: number, id: string, done: string): Promis
 
 /**
  * Keeps the text and lets the audio go, in that order: the text is committed before the file is
- * touched, and a file left behind is found by its state.
+ * touched, and a file left behind is found by its state. With `notes`, the job for the worker is
+ * committed together with the text.
  */
 export async function approve(
 	db: Db,
@@ -227,15 +250,27 @@ export async function approve(
 	userId: number,
 	id: string,
 	text: string,
-	remove = removeAudio
+	remove = removeAudio,
+	notes: { timezone: string | null } | null = null
 ): Promise<Outcome> {
 	if (!UUID.test(id)) return 'missing';
 	const now = new Date();
-	const result = await db
-		.update(recordings)
-		.set({ state: 'approved', transcript: text, approvedAt: now, updatedAt: now, errorCode: null })
-		.where(and(mine(userId, id), eq(recordings.state, 'review')));
-	if (!changed(result)) return refused(db, userId, id, 'approved');
+	const approved = await db.transaction(async (tx) => {
+		const result = await tx
+			.update(recordings)
+			.set({
+				state: 'approved',
+				transcript: text,
+				approvedAt: now,
+				updatedAt: now,
+				errorCode: null
+			})
+			.where(and(mine(userId, id), eq(recordings.state, 'review')));
+		if (!changed(result)) return false;
+		if (notes) await tx.insert(noteJobs).values(newJob(id, notes.timezone));
+		return true;
+	});
+	if (!approved) return refused(db, userId, id, 'approved');
 	await dropAudio(db, dir, userId, id, remove);
 	return 'ok';
 }

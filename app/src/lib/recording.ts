@@ -51,5 +51,17 @@ export const duration = (seconds: number) =>
 	`${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 /** Changes when anything a list shows about a recording's progress changes. */
-export const stamp = (rows: { id: string; state: string; errorCode: string | null }[]) =>
-	rows.map((r) => `${r.id}:${r.state}:${r.errorCode ?? ''}`).join();
+export const stamp = (
+	rows: {
+		id: string;
+		state: string;
+		errorCode: string | null;
+		notesState: string | null;
+		notesError: string | null;
+	}[]
+) =>
+	rows
+		.map((r) =>
+			[r.id, r.state, r.errorCode, r.notesState, r.notesError].map((part) => part ?? '').join(':')
+		)
+		.join();

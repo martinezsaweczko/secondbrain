@@ -43,6 +43,27 @@
       "when": 1798225840603,
       "tag": "0005_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1798236152616,
+      "tag": "0006_note_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1798236153598,
+      "tag": "0007_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1798236154582,
+      "tag": "0008_note_runs",
+      "breakpoints": true
     }
   ]
 }

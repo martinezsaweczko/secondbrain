@@ -1,0 +1,43 @@
+# Notes worker: takes approved texts from the queue, has Claude write notes, and puts them in the
+# vault's inbox. It shares the queue code with the web app, so build it from the project folder:
+#   podman build -f worker/Containerfile -t secondbrain-worker .
+# podman: add --format docker so the HEALTHCHECK is kept.
+#
+# The image contains Claude Code, which is not open source: do not publish it as a public package.
+
+FROM docker.io/library/node:24-slim AS deps
+WORKDIR /srv
+RUN corepack enable
+COPY app/package.json app/pnpm-lock.yaml app/pnpm-workspace.yaml app/
+COPY worker/package.json worker/pnpm-lock.yaml worker/pnpm-workspace.yaml worker/
+RUN cd app && pnpm install --prod --frozen-lockfile --ignore-scripts \
+	&& cd ../worker && pnpm install --prod --frozen-lockfile --ignore-scripts
+
+FROM docker.io/library/node:24-slim
+WORKDIR /srv/worker
+ENV NODE_ENV=production \
+	PORT=3000 \
+	VAULT_DIR=/vault \
+	WORK_DIR=/tmp/work
+
+# where a volume goes; it takes this owner when first mounted
+RUN useradd --uid 10001 --no-create-home vault && mkdir -p /vault && chown vault:vault /vault
+
+COPY --from=deps /srv/app/node_modules /srv/app/node_modules
+COPY --from=deps /srv/worker/node_modules ./node_modules
+COPY app/package.json /srv/app/
+COPY app/src /srv/app/src
+COPY worker/package.json ./
+COPY worker/.claude-plugin ./.claude-plugin
+COPY worker/skills ./skills
+COPY worker/src ./src
+
+# the same user as the sync container, which owns the vault. By number, so that Kubernetes can
+# tell it is not root.
+USER 10001:10001
+EXPOSE 3000
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+	CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["node", "src/main.ts"]

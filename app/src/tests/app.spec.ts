@@ -20,7 +20,7 @@ import {
 } from '../lib/server/auth/session.ts';
 import { MAX_PENDING } from '../lib/recording.ts';
 import { closeDb, db } from '../lib/server/db/app.ts';
-import { recordings, sessions, users } from '../lib/server/db/schema.ts';
+import { noteJobs, recordings, sessions, users } from '../lib/server/db/schema.ts';
 import { createTestDb, type TestDb } from '../lib/server/db/test-db.ts';
 import type { Settings } from '../lib/server/settings.ts';
 
@@ -57,6 +57,8 @@ beforeAll(async () => {
 		publicOrigin: ORIGIN,
 		sessionSecret: SECRET,
 		cookieSecure: true,
+		vaultOwner: 'ana@example.com',
+		vaultName: 'Test Vault',
 		adminEmails: new Set(['boss@example.com']),
 		google: {
 			issuer: provider.issuer,
@@ -740,11 +742,36 @@ describe('recordings', () => {
 			);
 			expect(await as(boss, recordingPage.actions.discard as never, params, {})).toBe(404);
 			expect(await as(boss, recordingPage.actions.retry as never, params, {})).toBe(404);
+			expect(await as(boss, recordingPage.actions.edit as never, params, {})).toBe(404);
 		}
 		const [kept] = await t.db.select().from(recordings);
 		expect(kept).toMatchObject({ state: 'review', transcript: 'private' });
 		expect(await as(ana, recordingPage.load as never, { id })).toBe(200);
 		expect(await as(ana, audioApi.GET as never, { id })).toBe(200);
+	});
+
+	it('starts notes for the owner of the vault only, and an admin is not one', async () => {
+		const ana = await person('ana@example.com');
+		const boss = await person('boss@example.com');
+		const save = async (who: typeof ana) => {
+			const { id } = await send(who.cookies, who.id);
+			await t.db.update(recordings).set({ state: 'review' }).where(eq(recordings.id, id));
+			const form = { transcript: 'x', timezone: 'Europe/Madrid' };
+			expect(await as(who, recordingPage.actions.save as never, { id }, form)).toBe(303);
+			return id;
+		};
+		const [hers, his] = [await save(ana), await save(boss)];
+		expect(await t.db.select().from(noteJobs)).toMatchObject([
+			{ recordingId: hers, state: 'queued', timezone: 'Europe/Madrid' }
+		]);
+		for (const action of ['notes', 'undo'] as const) {
+			for (const id of [hers, his]) {
+				expect(await as(boss, recordingPage.actions[action] as never, { id }, {})).toBe(403);
+			}
+			// the owner of the vault still has no way to someone else's text
+			expect(await as(ana, recordingPage.actions[action] as never, { id: his }, {})).toBe(404);
+		}
+		expect(await t.db.select().from(noteJobs)).toHaveLength(1);
 	});
 
 	it('refuses every recording handler to the unapproved, even without the hook', async () => {
@@ -756,6 +783,9 @@ describe('recordings', () => {
 			recordingPage.actions.save,
 			recordingPage.actions.discard,
 			recordingPage.actions.retry,
+			recordingPage.actions.notes,
+			recordingPage.actions.undo,
+			recordingPage.actions.edit,
 			recordingList.load
 		] as unknown as ((e: never) => unknown)[];
 		for (const user of [null, { id: 1, status: 'pending' }, { id: 1, status: 'blocked' }]) {

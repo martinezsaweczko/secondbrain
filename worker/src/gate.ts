@@ -1,0 +1,179 @@
+/**
+ * Decides every tool call of a run, in code. Claude works in a private copy of the vault that
+ * already lacks what it may not see (vault.ts); this keeps it inside that copy, and lets it do two
+ * things: read, and create new notes directly in `inbox/`. Whatever is not listed is refused,
+ * parameters included, so a tool or an option added by an update stays out until someone looks.
+ */
+import { lstatSync, realpathSync } from 'node:fs';
+import path from 'node:path';
+import { INBOX } from './vault.ts';
+
+export const MAX_NOTES = 10;
+export const MAX_NOTE_BYTES = 64 * 1024;
+
+export const TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Skill'];
+/** The SDK's way of returning the report. It touches nothing. */
+const REPORT = 'StructuredOutput';
+
+const PARAMETERS: Record<string, string[]> = {
+	Read: ['file_path', 'offset', 'limit', 'allow_large'],
+	Glob: ['pattern', 'path'],
+	Grep: [
+		'pattern',
+		'path',
+		'glob',
+		'output_mode',
+		'-A',
+		'-B',
+		'-C',
+		'context',
+		'-n',
+		'-i',
+		'-o',
+		'type',
+		'head_limit',
+		'offset',
+		'multiline'
+	],
+	Write: ['file_path', 'content'],
+	Skill: ['skill', 'args']
+};
+
+const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
+/** Names Windows cannot store; the vault may sync to one. */
+const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)\.md$/;
+
+/** Things that would load or run something when the note is opened in Obsidian. */
+const ACTIVE: [RegExp, string][] = [
+	[/!\[(?!\[)/, 'images from outside the vault'],
+	[/!\[\[\s*[a-z][a-z0-9+.-]*:/i, 'embeds from outside the vault'],
+	[/<(?!https?:\/\/)[/!?]?[a-z]/i, 'HTML'],
+	[/(?:`{3,}|~{3,})\s*\{?\s*(?:dataview|js\b|javascript|templater|run-)/i, 'code that runs'],
+	[/`\s*\$?=/, 'inline queries'],
+	[/<%/, 'template commands']
+];
+
+export const allowedName = (file: string) =>
+	NAME.test(file) && !DEVICE.test(file) && file.length <= 100;
+
+/** Why this text may not become a note, or null. */
+export function noteProblem(content: unknown, secret: string): string | null {
+	if (typeof content !== 'string' || !content.trim()) return 'A note needs text.';
+	if (Buffer.byteLength(content) > MAX_NOTE_BYTES) return 'The note is too long: split it.';
+	// eslint-disable-next-line no-control-regex
+	if (/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(content) || !content.isWellFormed()) {
+		return 'The note has characters that are not text.';
+	}
+	if (secret && content.includes(secret)) return 'The note holds a secret.';
+	for (const [pattern, what] of ACTIVE) {
+		if (pattern.test(content)) return `Notes may not hold ${what}. Write it as plain Markdown.`;
+	}
+	return null;
+}
+
+const hidden = (relative: string) => relative.split(path.sep).some((part) => part.startsWith('.'));
+const within = (root: string, file: string) => {
+	const relative = path.relative(root, file);
+	return !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : null;
+};
+
+export interface GateOptions {
+	/** The private copy, which is also Claude's working folder. */
+	copy: string;
+	/** Read-only, for the reference files of the shipped skills. */
+	skillsDir: string;
+	skills: string[];
+	secret: string;
+}
+
+export function createGate(options: GateOptions) {
+	const copy = realpathSync(options.copy);
+	const skillsDir = realpathSync(options.skillsDir);
+	/** Names of the notes let through. */
+	const written = new Set<string>();
+	const refused: string[] = [];
+
+	/** Is this an existing place Claude may read? Links are resolved before looking. */
+	function readable(value: unknown): boolean {
+		if (typeof value !== 'string' || value.includes('\0')) return false;
+		let real: string;
+		try {
+			real = realpathSync(path.resolve(copy, value));
+		} catch {
+			return false;
+		}
+		const inCopy = within(copy, real);
+		if (inCopy !== null) return !hidden(inCopy);
+		return within(skillsDir, real) !== null;
+	}
+
+	/** A search pattern that stays below the folder it starts from. */
+	const contained = (pattern: unknown) =>
+		typeof pattern === 'string' &&
+		!path.isAbsolute(pattern) &&
+		!/(^|[/\\{,])\.\.?([/\\},]|$)/.test(pattern) &&
+		!pattern.startsWith('~');
+
+	function decide(tool: string, input: unknown): string | null {
+		if (tool === REPORT) return null;
+		if (!Object.hasOwn(PARAMETERS, tool)) return 'This tool is not available.';
+		if (typeof input !== 'object' || input === null || Array.isArray(input)) return 'Not valid.';
+		const given = input as Record<string, unknown>;
+		if (Object.keys(given).some((key) => !PARAMETERS[tool].includes(key))) {
+			return 'That parameter is not available.';
+		}
+
+		switch (tool) {
+			case 'Skill':
+				return options.skills.includes(String(given.skill)) ? null : 'That skill is not available.';
+			case 'Read':
+				return readable(given.file_path) ? null : 'There is no such note.';
+			case 'Glob':
+			case 'Grep': {
+				if (given.path !== undefined && !readable(given.path)) return 'There is no such folder.';
+				const pattern = tool === 'Glob' ? given.pattern : (given.glob ?? '*');
+				return contained(pattern) ? null : 'Search inside the vault only.';
+			}
+			case 'Write': {
+				if (typeof given.file_path !== 'string') return 'Not valid.';
+				const target = path.resolve(copy, given.file_path);
+				const inbox = path.join(copy, INBOX);
+				const file = path.basename(target);
+				if (path.dirname(target) !== inbox || given.file_path.split(/[/\\]/).includes('..')) {
+					return 'New notes go directly in inbox/, and existing notes cannot be changed.';
+				}
+				if (!allowedName(file)) return 'File names are lowercase words with hyphens, then .md.';
+				if (realpathSync(inbox) !== inbox) return 'The inbox is not a folder.';
+				if (written.has(file) || lstatSync(target, { throwIfNoEntry: false })) {
+					return 'That file exists, and existing notes cannot be changed. Choose another name.';
+				}
+				if (written.size >= MAX_NOTES) return `At most ${MAX_NOTES} notes from one recording.`;
+				const problem = noteProblem(given.content, options.secret);
+				if (problem) return problem;
+				written.add(file);
+				return null;
+			}
+			default:
+				return 'This tool is not available.';
+		}
+	}
+
+	return {
+		written,
+		/** Names of the tools refused, for the log. Never what they were asked. */
+		refused,
+		/** Null to allow, else the reason Claude is given. An error refuses. */
+		check(tool: string, input: unknown): string | null {
+			let reason: string | null;
+			try {
+				reason = decide(tool, input);
+			} catch {
+				reason = 'Not valid.';
+			}
+			if (reason !== null) refused.push(Object.hasOwn(PARAMETERS, tool) ? tool : 'other');
+			return reason;
+		}
+	};
+}
+
+export type Gate = ReturnType<typeof createGate>;

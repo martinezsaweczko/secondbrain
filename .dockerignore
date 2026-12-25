@@ -1,0 +1,19 @@
+# Only the worker is built from this folder (worker/Containerfile). It gets what it needs and
+# nothing else: secrets and recordings lie next to the code.
+*
+!app/package.json
+!app/pnpm-lock.yaml
+!app/pnpm-workspace.yaml
+!app/src/lib/recording.ts
+!app/src/lib/server/db
+!app/src/lib/server/notes
+!worker
+**/node_modules
+**/*.spec.ts
+**/.env
+**/.env.*
+app/src/lib/server/db/test-db.ts
+app/src/lib/server/db/tcp-proxy.ts
+worker/test
+worker/seed
+worker/scripts
