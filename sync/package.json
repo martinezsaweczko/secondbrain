@@ -2,6 +2,9 @@
 	"name": "secondbrain-sync",
 	"version": "0.0.1",
 	"private": true,
+	"scripts": {
+		"test": "node --test"
+	},
 	"dependencies": {
 		"obsidian-headless": "0.0.14"
 	},

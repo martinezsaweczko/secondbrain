@@ -3,12 +3,19 @@
 #   setup    log in and connect the vault (asks for passwords; needs a terminal)
 #   once     sync one time and stop
 #   run      keep syncing (default)
+#   check    does the vault match what was synced? changes nothing
 #   status   show the configuration
 #   logout   end the login and forget it
 set -eu
 
-VAULT_DIR=/vault
+export VAULT_DIR="${VAULT_DIR:-/vault}" STATE_DIR="${STATE_DIR:-/state}"
 MODE=${SYNC_MODE:-pull-only}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+# gate.mjs sees everything that would leave for Obsidian Sync. It lets nothing out until `sync_vault`
+# says otherwise.
+export NODE_OPTIONS="--import=$HERE/gate.mjs"
+unset SYNC_GATE
 
 case "$MODE" in
 pull-only | mirror-remote | bidirectional) ;;
@@ -19,27 +26,48 @@ pull-only | mirror-remote | bidirectional) ;;
 esac
 
 # Obsidian Headless defaults to two-way sync, so the mode is set and read back before every sync.
-# If that fails, nothing runs.
+# If that fails, nothing runs. On a conflict both versions are kept: merging can drop one of them.
 apply_mode() {
-	ob sync-config --path "$VAULT_DIR" --mode "$MODE" >/dev/null
-	ob sync-config --path "$VAULT_DIR" | grep -qE "Sync mode: +$MODE\$" || {
-		echo "Could not confirm sync mode $MODE. Not syncing." >&2
+	ob sync-config --path "$VAULT_DIR" --mode "$1" --conflict-strategy conflict >/dev/null
+	settings=$(ob sync-config --path "$VAULT_DIR")
+	echo "$settings" | grep -qE "Sync mode: +$1\$" &&
+		echo "$settings" | grep -qE "Conflict strategy: +conflict\$" || {
+		echo "Could not confirm sync mode $1. Not syncing." >&2
 		exit 1
 	}
-	echo "Sync mode confirmed: $MODE"
+	echo "Sync mode confirmed: $1"
+}
+
+# Two-way sync starts with a download only: it brings the vault up to date and repairs files that
+# were cut off by a crash, which a two-way sync would send to the other devices.
+sync_vault() {
+	if [ "$MODE" = bidirectional ]; then
+		apply_mode pull-only
+		node "$HERE/guard.mjs" check --before-download
+		node "$HERE/guard.mjs" backup
+		ob sync --path "$VAULT_DIR" &
+		download=$!
+		trap 'kill "$download"; wait "$download"; exit 143' TERM INT
+		wait "$download"
+		trap - TERM INT
+		node "$HERE/guard.mjs" check
+		export SYNC_GATE=inbox
+	fi
+	apply_mode "$MODE"
+	exec ob sync --path "$VAULT_DIR" "$@"
 }
 
 # Install the locked version once; again only when the lockfile changes.
-PROGRAM=/state/program
-if ! cmp -s /app/pnpm-lock.yaml "$PROGRAM/installed.yaml"; then
+PROGRAM=$STATE_DIR/program
+if ! cmp -s "$HERE/pnpm-lock.yaml" "$PROGRAM/installed.yaml"; then
 	echo "Installing Obsidian Headless..."
 	mkdir -p "$PROGRAM"
-	cp /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml "$PROGRAM/"
+	cp "$HERE/package.json" "$HERE/pnpm-lock.yaml" "$HERE/pnpm-workspace.yaml" "$PROGRAM/"
 	(cd "$PROGRAM" && CI=true pnpm install --prod --frozen-lockfile --store-dir /tmp/pnpm-store --reporter=silent) || {
 		echo "Could not install Obsidian Headless. Is the network available?" >&2
 		exit 1
 	}
-	cp /app/pnpm-lock.yaml "$PROGRAM/installed.yaml"
+	cp "$HERE/pnpm-lock.yaml" "$PROGRAM/installed.yaml"
 fi
 
 case "${1:-run}" in
@@ -51,16 +79,17 @@ setup)
 	}
 	ob login
 	ob sync-setup --vault "$SYNC_VAULT" --path "$VAULT_DIR" --device-name "${SYNC_DEVICE:-secondBrain}"
-	apply_mode
+	apply_mode "$MODE"
 	echo "Ready. Nothing has been synced yet."
 	;;
 once)
-	apply_mode
-	exec ob sync --path "$VAULT_DIR"
+	sync_vault
 	;;
 run)
-	apply_mode
-	exec ob sync --path "$VAULT_DIR" --continuous
+	sync_vault --continuous
+	;;
+check)
+	node "$HERE/guard.mjs" check
 	;;
 status)
 	ob sync-config --path "$VAULT_DIR"
@@ -69,7 +98,7 @@ logout)
 	ob logout
 	;;
 *)
-	echo "Unknown command: $1 (use setup, once, run, status or logout)" >&2
+	echo "Unknown command: $1 (use setup, once, run, check, status or logout)" >&2
 	exit 1
 	;;
 esac
