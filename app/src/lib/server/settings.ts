@@ -1,0 +1,71 @@
+/**
+ * Environment values turned into settings, failing on anything unsafe or missing. Pure, so the
+ * rules can be tested.
+ */
+import { parseAdminEmails } from './auth/accounts.ts';
+import { GOOGLE_ISSUER } from './auth/oidc.ts';
+
+export interface Env {
+	DATABASE_URL?: string;
+	PUBLIC_ORIGIN?: string;
+	SESSION_SECRET?: string;
+	COOKIE_SECURE?: string;
+	ADMIN_EMAILS?: string;
+	GOOGLE_CLIENT_ID?: string;
+	GOOGLE_CLIENT_SECRET?: string;
+	GOOGLE_ISSUER?: string;
+}
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+function parseUrl(raw: string, name: string): URL {
+	try {
+		return new URL(raw);
+	} catch {
+		throw new Error(`${name} is not a valid URL.`);
+	}
+}
+
+/** Secure unless switched off explicitly AND running the development server. */
+export const cookieSecure = (value: string | undefined, dev: boolean) =>
+	!(dev && value === 'false');
+
+export function readSettings(env: Env, dev: boolean) {
+	if (!env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
+	if (!env.PUBLIC_ORIGIN) throw new Error('PUBLIC_ORIGIN is required.');
+	const origin = parseUrl(env.PUBLIC_ORIGIN, 'PUBLIC_ORIGIN');
+	const local = LOOPBACK.has(origin.hostname);
+	if (origin.protocol !== 'https:' && !(origin.protocol === 'http:' && local)) {
+		throw new Error('PUBLIC_ORIGIN must be https (http is allowed for localhost only).');
+	}
+	const secret = env.SESSION_SECRET ?? '';
+	if (secret.length < 32) throw new Error('SESSION_SECRET must be at least 32 characters.');
+
+	// Another issuer could sign anyone in, so it is accepted only when both ends are this machine.
+	const issuer = env.GOOGLE_ISSUER || GOOGLE_ISSUER;
+	if (issuer !== GOOGLE_ISSUER) {
+		if (!local || !LOOPBACK.has(parseUrl(issuer, 'GOOGLE_ISSUER').hostname)) {
+			throw new Error('GOOGLE_ISSUER may only be changed for local testing on this machine.');
+		}
+	}
+
+	const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env;
+	return {
+		databaseUrl: env.DATABASE_URL,
+		publicOrigin: origin.origin,
+		sessionSecret: secret,
+		cookieSecure: cookieSecure(env.COOKIE_SECURE, dev),
+		adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
+		google:
+			clientId && clientSecret
+				? {
+						issuer,
+						clientId,
+						clientSecret,
+						redirectUri: `${origin.origin}/auth/google/callback`
+					}
+				: null
+	};
+}
+
+export type Settings = ReturnType<typeof readSettings>;

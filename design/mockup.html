@@ -1,0 +1,916 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f1f4f7">
+<meta name="robots" content="noindex">
+<title>secondBrain mockup</title>
+<meta name="claude:search" content="Clickable mockup of secondBrain, a voice notes app for the phone. Try the big record button, the Save and Ask switch, transcript review, answers with sources, history of past questions and recordings, how long history is kept, notifications, blocked folders and the people page. Blue screens save a note, yellow screens ask a question. All content is invented and nothing is recorded. Also: app prototype, wireframe, UI design.">
+<style>
+@font-face { font-family:'Familjen Grotesk'; font-weight:700; font-display:swap; src:url(data:font/woff2;base64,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) format('woff2'); }
+/* ---------- Tokens (same names as DESIGN.md) ---------- */
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --t-ground:#f1f4f7; --t-sheet:#ffffff; --t-shelf:#e3e9ef;
+  --t-ink:#111927; --t-ink-soft:#4d5968; --t-line:#d3dae2; --t-control:#73808d;
+  --t-save-field:#0b4dbf; --t-on-save-field:#ffffff; --t-save-key:#ffffff; --t-on-save-key:#0b4dbf;
+  --t-save:#0b4dbf; --t-on-save:#ffffff;
+  --t-ask-field:#f5b81c; --t-on-ask-field:#221800; --t-ask-key:#221800; --t-on-ask-key:#ffd35c;
+  --t-ask:#f5b81c; --t-on-ask:#221800;
+  --t-error:#b3201a; --t-error-tint:#fbe7e5; --t-focus:#111927;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --t-ground:#0e1318; --t-sheet:#182028; --t-shelf:#25303b;
+  --t-ink:#e9eef3; --t-ink-soft:#a3afbc; --t-line:#2b3641; --t-control:#76869a;
+  --t-save-field:#0d2657; --t-on-save-field:#e6eeff; --t-save-key:#8db6ff; --t-on-save-key:#06183f;
+  --t-save:#8db6ff; --t-on-save:#06183f;
+  --t-ask-field:#3a2b06; --t-on-ask-field:#fff0c7; --t-ask-key:#f5c443; --t-on-ask-key:#221800;
+  --t-ask:#f5c443; --t-on-ask:#221800;
+  --t-error:#ff9a91; --t-error-tint:#3a1c1a; --t-focus:#e9eef3;
+}
+:root {
+  --font-display: "Familjen Grotesk", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --ease: cubic-bezier(.2,.7,.2,1);
+}
+*,*::before,*::after { box-sizing:border-box; }
+html,body { height:100%; margin:0; }
+body { font:400 17px/1.45 var(--font-body); background:var(--t-shelf); color:var(--t-ink); -webkit-text-size-adjust:100%; }
+button,input,textarea { font:inherit; color:inherit; }
+button { cursor:pointer; -webkit-tap-highlight-color:transparent; touch-action:manipulation; }
+h1,h2,h3,p,ul,ol { margin:0; padding:0; }
+ul,ol { list-style:none; }
+svg { display:block; flex:none; }
+:focus { outline:none; }
+:focus-visible { outline:3px solid var(--t-focus); outline-offset:3px; }
+h1[tabindex]:focus-visible { outline:none; } /* moved here for screen readers, not a control */
+.vh { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+/* ---------- Mockup chrome (not part of the product) ---------- */
+.bench { height:100dvh; display:grid; grid-template-columns:264px 1fr; }
+.panel { overflow:auto; background:var(--t-sheet); padding:20px 14px 28px; font-size:14px; }
+.panel .ptitle { font:700 17px/1.2 var(--font-display); padding:0 8px; }
+.panel > p + p { color:var(--t-ink-soft); padding:6px 8px 0; line-height:1.4; }
+.panel h2 { font-size:13px; font-weight:600; color:var(--t-ink-soft); padding:16px 8px 4px; }
+.panel li button { width:100%; min-height:34px; text-align:left; border:0; background:none; border-radius:8px; padding:5px 8px; }
+.panel li button:hover { background:var(--t-ground); }
+.panel li button[aria-current] { background:var(--t-ink); color:var(--t-sheet); font-weight:600; }
+.panel :focus-visible { outline-offset:-2px; }
+.opts { display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:14px 8px 0; }
+.opts button, .panel .full { min-height:40px; border:1px solid var(--t-control); background:none; border-radius:8px; }
+.opts button[aria-pressed="true"] { background:var(--t-ink); color:var(--t-sheet); border-color:var(--t-ink); }
+.panel .full { margin:6px 8px 0; width:calc(100% - 16px); }
+.stage { display:grid; place-items:center; overflow:auto; padding:24px; min-width:0; }
+.device { position:relative; overflow:hidden; background:var(--t-ground); }
+[data-view="phone"] .device { width:390px; height:844px; border-radius:54px; border:11px solid #0a0d11; box-sizing:content-box; --sat:59px; --sab:34px; }
+[data-view="desktop"] .stage { padding:0; }
+[data-view="desktop"] .device { width:100%; height:100%; }
+.status { display:none; }
+[data-view="phone"] .status { display:flex; position:absolute; z-index:30; inset:0 0 auto; height:54px; align-items:center; justify-content:space-between; padding:8px 34px 0 46px; font:600 16px var(--font-display); pointer-events:none; }
+.status i { position:absolute; left:50%; top:11px; width:122px; height:35px; margin-left:-61px; background:#000; border-radius:20px; }
+.homebar { display:none; }
+[data-view="phone"] .homebar { display:block; position:absolute; z-index:30; bottom:8px; left:50%; width:138px; height:5px; margin-left:-69px; border-radius:3px; background:currentColor; pointer-events:none; }
+.device.on-save .homebar, .device.top-save .status { color:var(--t-on-save-field); }
+.device.lit .homebar, .device.lit .status { color:#fff; }
+.device.on-ask .homebar, .device.top-ask .status { color:var(--t-on-ask-field); }
+.pill { display:none; position:fixed; z-index:60; min-height:44px; padding:0 16px; border-radius:22px; border:1px solid var(--t-control); background:var(--t-sheet); color:var(--t-ink); font-size:14px; font-weight:600; }
+.solo .bench { grid-template-columns:1fr; }
+.solo .panel { display:none; }
+.solo .stage { padding:0; }
+.solo .device { width:100%!important; height:100%!important; border-radius:0!important; border:0!important; box-sizing:border-box!important; --sat:env(safe-area-inset-top,0px)!important; --sab:env(safe-area-inset-bottom,0px)!important; }
+.solo .status, .solo .homebar { display:none!important; }
+.solo .pill { display:flex; align-items:center; justify-content:center; gap:10px; }
+@media (max-width:760px) { .solo:not(.bare) .bench { padding-top:calc(env(safe-area-inset-top,0px) + 44px); } .solo:not(.bare) .device { --sat:0px!important; }
+  .pill { inset:0 0 auto; height:calc(env(safe-area-inset-top,0px) + 44px); padding-top:env(safe-area-inset-top,0px); border-radius:0; border-width:0 0 1px; } }
+.solo.open .panel { display:block; position:fixed; inset:0; z-index:50; padding-top:64px; }
+.solo.open .panel li button { min-height:44px; }
+@media (min-width:761px) { .solo .pill { bottom:16px; right:16px; } }
+.bare .pill { display:none!important; }
+
+/* ---------- App frame ---------- */
+.app { container:app / size; position:absolute; inset:0; }
+.shell { height:100%; display:grid; grid-template:"view" minmax(0,1fr) "dock" auto / minmax(0,1fr); color:var(--t-ink); background:var(--t-ground); }
+.pane { grid-area:view; min-width:0; min-height:0; display:flex; flex-direction:column; }
+.at-home > .detail, .at-detail > .list { display:none; }
+.top { display:flex; align-items:center; gap:8px; padding:calc(var(--sat,0px) + 6px) 12px 6px 20px; min-height:56px; flex:none; box-sizing:content-box; min-height:44px; }
+.top.has-back { padding-left:8px; }
+.top .grow { flex:1; }
+.brand { display:flex; align-items:center; gap:10px; font:700 20px/1 var(--font-display); letter-spacing:-.01em; }
+.mark { color:var(--t-save); }
+.mark path + path { stroke:var(--t-ground); }
+.main { flex:1; min-height:0; overflow:auto; padding:6px 20px 24px; overscroll-behavior:contain; }
+.main.fill { display:flex; flex-direction:column; gap:12px; }
+.bar { flex:none; border-top:1px solid var(--t-line); padding:12px 20px calc(12px + max(var(--sab,0px) - 8px,0px)); display:flex; gap:10px; }
+.bar { flex-wrap:wrap; } .bar > p { flex:0 0 100%; }
+.bar > .btn { padding:0 16px; } .bar > .btn:first-of-type { flex:1; }
+.shell:has(.dock.wide-only) .main:last-child { padding-bottom:calc(24px + var(--sab,0px)); }
+.iconbtn { width:44px; height:44px; display:grid; place-items:center; border:0; border-radius:22px; background:none; flex:none; }
+.t1 { font:700 28px/1.1 var(--font-display); letter-spacing:-.015em; text-wrap:balance; }
+.t2 { font:700 20px/1.25 var(--font-display); letter-spacing:-.005em; }
+.soft { color:var(--t-ink-soft); }
+.small { font-size:15px; line-height:1.4; }
+.num { font-variant-numeric:tabular-nums; }
+.stack > * + * { margin-top:var(--gap,12px); }
+.phone-text { display:inline; } .wide-text { display:none; }
+.badge { display:inline-flex; align-items:center; gap:6px; min-height:30px; padding:0 11px 0 8px; margin-right:8px; border-radius:15px; font:700 16px/1 var(--font-display); }
+.badge.save { background:var(--t-save); color:var(--t-on-save); }
+
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:50px; padding:0 20px; border-radius:14px; border:1px solid var(--t-control); background:transparent; font:700 18px/1.1 var(--font-display); text-decoration:none; color:var(--t-ink); white-space:nowrap; transition:transform 120ms var(--ease), background-color 120ms var(--ease); }
+.btn:active { transform:scale(.98); }
+.btn.sm { min-height:44px; padding:0 15px; font-size:17px; border-radius:12px; }
+.btn.save { background:var(--t-save); color:var(--t-on-save); border-color:transparent; }
+.btn.ask { background:var(--t-ask); color:var(--t-on-ask); border-color:transparent; }
+.btn.ink { background:var(--t-ink); color:var(--t-ground); border-color:transparent; }
+.btn.danger { color:var(--t-error); }
+.btn.wide { width:100%; }
+.textbtn { min-height:44px; border:0; background:none; padding:0; font-weight:600; text-decoration:underline; text-underline-offset:4px; text-decoration-thickness:1px; text-align:left; }
+.textbtn.danger { color:var(--t-error); }
+@media (hover:hover) {
+  .btn:hover, .iconbtn:hover, .item[data-res]:hover { background:var(--t-shelf); }
+  .btn.save:hover { background:color-mix(in srgb, var(--t-save) 86%, var(--t-ink)); }
+  .btn.ask:hover { background:color-mix(in srgb, var(--t-ask) 88%, var(--t-on-ask)); }
+  .btn.ink:hover { background:color-mix(in srgb, var(--t-ink) 86%, var(--t-ground)); }
+  .key:not([disabled]):hover { transform:scale(1.02); }
+  .textbtn:hover { text-decoration-thickness:2px; }
+}
+
+/* ---------- Dock: the instrument ---------- */
+.dock { grid-area:dock; padding:16px 20px calc(18px + var(--sab,0px)); display:flex; flex-direction:column; align-items:center; border-radius:28px 28px 0 0; transition:background-color 180ms var(--ease); --t-focus:currentColor; }
+.dock.save { background:var(--t-save-field); color:var(--t-on-save-field); --key:var(--t-save-key); --on-key:var(--t-on-save-key); }
+.dock.ask { background:var(--t-ask-field); color:var(--t-on-ask-field); --key:var(--t-ask-key); --on-key:var(--t-on-ask-key); }
+.dock.wide-only { display:none; }
+.switch { border:0; margin:0; padding:4px; display:grid; grid-template-columns:1fr 1fr; width:100%; max-width:340px; border-radius:18px; box-shadow:inset 0 0 0 1.5px currentColor; }
+.switch label { position:relative; display:flex; align-items:center; justify-content:center; gap:8px; min-height:46px; border-radius:14px; font:700 20px var(--font-display); cursor:pointer; }
+.switch input { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer; }
+.switch label:has(:checked) { background:var(--key); color:var(--on-key); }
+.switch label:has(:focus-visible) { outline:3px solid currentColor; outline-offset:4px; }
+.switch label:has(:checked):has(:focus-visible) { outline-color:var(--key); }
+.key { width:132px; height:132px; margin:18px 0 12px; border:0; display:grid; place-items:center; background:var(--key); color:var(--on-key); border-radius:50%; transition:transform 120ms var(--ease); }
+.dock.ask .key { border-bottom-left-radius:18px; }
+.key:active { transform:scale(.95)!important; }
+.key[disabled] { background:transparent; color:inherit; box-shadow:inset 0 0 0 2px currentColor; cursor:not-allowed; }
+.say { text-align:center; font:700 22px/1.2 var(--font-display); }
+.say + p { text-align:center; font-size:15px; line-height:1.35; margin-top:2px; min-height:20px; }
+
+/* ---------- Recorder ---------- */
+.rec { position:absolute; inset:0; z-index:10; border-radius:0; align-items:stretch; padding:calc(var(--sat,0px) + 14px) 20px calc(18px + var(--sab,0px)); }
+.rec .head { display:flex; align-items:center; gap:8px; font:700 20px var(--font-display); min-height:32px; margin:0; }
+.rec .time { font:700 84px/1 var(--font-display); letter-spacing:-.03em; font-variant-numeric:tabular-nums; margin:12px 0 4px -3px; }
+.rec canvas { flex:1; min-height:60px; width:100%; margin:12px 0; }
+.rec .keep { display:flex; gap:10px; align-items:flex-start; font-size:16px; line-height:1.35; }
+.rec .keep svg { margin-top:1px; }
+.rec .ctl { display:grid; grid-template-columns:1fr auto 1fr; align-items:center; }
+.rec .ctl .key { margin:14px 0 12px; }
+.rec .ctl .cancel { justify-self:start; min-height:56px; min-width:72px; }
+.rec .after { grid-column:1/-1; text-align:center; }
+.shell:has(.rec) > .pane { opacity:.45; }
+
+/* ---------- Recordings ---------- */
+.group + .group { margin-top:22px; }
+.group > .t1, .group > .t2 { margin-bottom:10px; }
+.sheet { background:var(--t-sheet); border-radius:18px; padding:4px 16px; }
+.sheet > li + li, .plain > li + li { border-top:1px solid var(--t-line); }
+.need { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:4px 14px; align-items:center; padding:14px 0; }
+.need .ttl { font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.need .act { grid-row:span 2; }
+.need .meta { display:flex; flex-wrap:wrap; column-gap:10px; font-size:15px; color:var(--t-ink-soft); }
+.need .whole { grid-column:1/-1; }
+.need .acts { grid-column:1/-1; display:flex; gap:8px; margin-top:8px; }
+button.need { width:100%; border:0; background:none; text-align:left; }
+.item { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:14px; align-items:center; min-height:50px; width:calc(100% + 24px); margin:0 -12px; padding:8px 12px; border:0; background:none; text-align:left; border-radius:12px; }
+.item > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.item > span:last-child { color:var(--t-ink-soft); font-size:15px; display:inline-flex; gap:5px; align-items:center; }
+.st { display:inline-flex; gap:6px; align-items:center; font-size:15px; }
+.st.act { grid-row:auto; font-weight:600; color:var(--t-ink); }
+.st.err { color:var(--t-error); font-weight:600; }
+.meter { height:8px; border-radius:4px; background:var(--t-shelf); overflow:hidden; margin:4px 0; }
+.meter i { display:block; height:100%; background:var(--t-save); border-radius:4px; }
+/* "Still working" mark: three lines being written. Not a progress bar. */
+.lines { display:inline-grid; gap:3px; width:20px; }
+.lines i { height:3px; border-radius:2px; background:currentColor; transform-origin:left; animation:write 1.8s var(--ease) infinite; }
+.lines i:nth-child(2) { animation-delay:.25s; } .lines i:nth-child(3) { width:60%; animation-delay:.5s; }
+@keyframes write { 0% { transform:scaleX(.15); } 60%,100% { transform:scaleX(1); } }
+.steps li { display:grid; grid-template-columns:28px 1fr; gap:12px; padding:9px 0; }
+.steps li > :first-child { height:25px; display:grid; place-items:center; justify-items:start; }
+.steps .later { color:var(--t-ink-soft); }
+canvas.vp { display:block; width:100%; height:0; }
+
+/* ---------- One recording ---------- */
+.player { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; }
+.player .iconbtn { width:48px; height:48px; border-radius:24px; border:1px solid var(--t-control); }
+.edit { display:block; width:100%; border:1px solid var(--t-control); border-radius:18px; background:var(--t-sheet); padding:16px; font-size:18px; line-height:1.55; resize:none; }
+.fill .edit { flex:1 0 auto; field-sizing:content; min-height:220px; }
+.edit::placeholder { color:var(--t-ink-soft); opacity:1; }
+.said { background:var(--t-sheet); border-radius:18px; padding:16px; font-size:18px; line-height:1.55; white-space:pre-line; }
+.note { padding:16px 0; }
+.note p { margin-top:4px; }
+.note .meta { display:flex; flex-wrap:wrap; gap:2px 14px; margin-top:8px; font-size:15px; color:var(--t-ink-soft); }
+.note .meta span { display:inline-flex; gap:5px; align-items:center; }
+.note .btn { margin-top:12px; }
+details.heard { margin-top:14px; }
+details.heard summary { min-height:44px; display:flex; align-items:center; font-weight:600; cursor:pointer; text-decoration:underline; text-underline-offset:4px; text-decoration-thickness:1px; }
+.alert { background:var(--t-error-tint); border-radius:18px; padding:16px; }
+.alert .t2 { color:var(--t-error); display:flex; gap:9px; align-items:center; }
+.alert .t2 + p { margin-top:6px; } .alert .acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
+.howto { counter-reset:n; } .howto li { counter-increment:n; display:grid; grid-template-columns:22px 1fr; }
+.howto li::before { content:counter(n) "."; font-weight:600; }
+
+/* ---------- Ask: your words stay on the yellow ---------- */
+.askbox { position:relative; }
+.askbox .edit { min-height:150px; padding-bottom:70px; font-size:20px; line-height:1.4; }
+.askbox .btn { position:absolute; right:12px; bottom:12px; }
+.qhead { background:var(--t-ask-field); color:var(--t-on-ask-field); border-radius:0 0 28px 28px; padding-bottom:20px; flex:none; --t-focus:currentColor; --t-shelf:transparent; }
+.qhead .q, .flood .q { font:700 26px/1.15 var(--font-display); letter-spacing:-.01em; text-wrap:balance; overflow-wrap:anywhere; }
+.qhead .q { padding:4px 20px 0; }
+.answer { font-size:18px; line-height:1.5; padding-top:14px; }
+.answer p + p { margin-top:12px; }
+.sources { padding-top:26px; }
+.cite { display:inline-grid; place-items:center; min-width:22px; height:22px; border-radius:7px; background:var(--t-shelf); font-size:14px; font-weight:600; color:var(--t-ink); padding:0 5px; }
+.src { display:grid; grid-template-columns:auto 1fr auto; gap:2px 12px; align-items:start; padding:13px 0; color:inherit; text-decoration:none; }
+.src .x { grid-column:2/-1; font-size:15px; color:var(--t-ink-soft); line-height:1.4; }
+.src > svg { grid-column:3; grid-row:1; margin-top:2px; }
+
+/* ---------- Settings and people ---------- */
+.set { padding:22px 0; border-top:1px solid var(--t-line); }
+.set:first-of-type { border-top:0; padding-top:14px; }
+.set .help { margin-top:6px; }
+.set .body { margin-top:12px; }
+.facts { display:grid; grid-template-columns:auto 1fr; gap:6px 18px; margin:10px 0 0; }
+.facts dt { color:var(--t-ink-soft); } .facts dd { margin:0; overflow-wrap:anywhere; }
+.folder { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:0 12px; align-items:center; padding:10px 0; min-height:66px; }
+.folder strong { display:block; }
+.folder .btn { min-width:92px; }
+.folder.is-blocked strong { text-decoration:line-through; text-decoration-thickness:1px; }
+.person { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px 20px; align-items:center; padding:14px 0; overflow-wrap:anywhere; }
+.person .acts { grid-column:1/-1; display:flex; justify-content:space-between; align-items:center; }
+
+/* ---------- Before you are in ---------- */
+.gate { height:100%; display:grid; grid-template-rows:minmax(0,1fr) auto; }
+.gate .field { background:var(--t-save-field); color:var(--t-on-save-field); padding:calc(var(--sat,0px) + 24px) 24px 24px; display:flex; flex-direction:column; min-height:0; }
+.gate .field .mark { color:currentColor; } .gate .field .mark path + path { stroke:var(--t-save-field); }
+.gate.off .field { background:var(--t-shelf); color:var(--t-ink); } .gate.off .field .mark path + path { stroke:var(--t-shelf); }
+.gate .field canvas { flex:1; min-height:0; width:100%; margin-top:24px; }
+.gate .in { padding:28px 24px calc(24px + var(--sab,0px)); }
+.gate .in .btn { margin-top:22px; }
+.gate.signin { background:var(--t-save-field); color:var(--t-on-save-field); --t-focus:currentColor; }
+.gate.signin .t1 { font-size:40px; line-height:1; }
+.google { width:100%; min-height:52px; margin:22px 0 12px; border-radius:14px; border:1px solid #747775; background:#fff; color:#1f1f1f; display:flex; align-items:center; justify-content:center; gap:12px; font-weight:600; }
+[data-theme="dark"] .google { background:#131314; color:#e3e3e3; border-color:#8e918f; }
+
+.veil { position:absolute; inset:0; z-index:20; background:rgb(5 10 16 / .55); display:grid; place-items:end center; padding:16px 12px calc(12px + var(--sab,0px)); overscroll-behavior:contain; }
+.dialog { width:100%; max-width:420px; background:var(--t-sheet); color:var(--t-ink); border-radius:24px; padding:22px 20px 16px; --t-focus:var(--t-ink); }
+.dialog .btn { width:100%; margin-top:10px; } .dialog p { margin:8px 0 10px; }
+.toast { position:absolute; z-index:25; left:50%; top:calc(var(--sat,0px) + 62px); transform:translateX(-50%); width:max-content; max-width:calc(100% - 32px); background:var(--t-ink); color:var(--t-ground); border-radius:14px; padding:12px 16px; font-size:15px; font-weight:600; }
+.toast:empty { display:none; }
+
+/* While you wait for an answer the phone stays yellow, from recording to reply */
+@container app (max-width:760px) {
+  .shell:has(.rec) > .pane { visibility:hidden; }
+  .flood { background:var(--t-ask-field); color:var(--t-on-ask-field); --t-ground:var(--t-ask-field); --t-ink:var(--t-on-ask-field); --t-ink-soft:var(--t-on-ask-field); --t-control:var(--t-on-ask-field); --t-line:transparent; --t-shelf:transparent; --t-focus:currentColor; }
+  .flood .q { font-size:36px; line-height:1.08; }
+}
+/* ---------- Desktop: instrument, recordings, the open one ---------- */
+@container app (min-width:761px) {
+  .shell { grid-template:"dock view" minmax(0,1fr) / clamp(280px,29cqw,400px) minmax(0,1fr); }
+  .phone-text { display:none; } .wide-text { display:inline; }
+  .dock, .dock.wide-only { display:flex; border-radius:0; justify-content:center; padding:32px; }
+  .dock .key { width:188px; height:188px; margin:40px 0 20px; }
+  .say { font-size:26px; }
+  .rec { position:static; justify-content:flex-start; }
+  .rec .ctl { grid-template-columns:1fr; justify-items:center; }
+  .rec .ctl .key { width:148px; height:148px; margin:8px 0; }
+  .rec .ctl .after { order:1; } .rec .ctl .cancel { order:2; justify-self:center; text-align:center; }
+  .rec .ctl > span { display:none; }
+  .top { padding:22px 32px 8px 40px; } .top.has-back { padding-left:28px; }
+  .main { padding:8px 40px 40px; } .bar { padding:14px 40px 22px; }
+  .bar > .btn { padding:0 20px; } .bar > .btn:first-of-type { flex:0 1 260px; }
+  .t1 { font-size:32px; }
+  .qhead { background:none; color:inherit; padding:0; --t-focus:var(--t-ink); }
+  .qhead .q { width:fit-content; max-width:min(720px,calc(100% - 80px)); margin:8px 40px 0; padding:16px 22px 18px; background:var(--t-ask-field); color:var(--t-on-ask-field); border-radius:28px 28px 28px 6px; font-size:32px; }
+  .flood .q { width:fit-content; max-width:720px; padding:16px 22px 18px; background:var(--t-ask-field); color:var(--t-on-ask-field); border-radius:28px 28px 28px 6px; font-size:32px; }
+  .asking { max-width:760px; } .askbox .edit { min-height:52cqh; font-size:26px; padding:22px 24px 84px; }
+  .people { max-width:760px; } .person { grid-template-columns:minmax(0,1fr) auto; } .person .acts { grid-column:auto; gap:40px; flex-direction:row; }
+  .howto, .alert, .main > .stack { max-width:640px; }
+  .gate { grid-template:minmax(0,1fr) / 50% minmax(0,1fr); }
+  .gate .field { padding:48px; } .gate .in { padding:48px 64px; align-self:center; max-width:560px; }
+  .gate.signin .in { align-self:end; } .gate.signin .t1 { font-size:clamp(36px,5cqw,64px); }
+  .gate .in .btn.wide, .google { max-width:360px; }
+  .veil { place-items:center; }
+}
+@container app (min-width:980px) {
+  .set { display:grid; grid-template-columns:minmax(200px,300px) minmax(0,560px); gap:0 48px; padding:30px 0; } .set .body { margin-top:0; }
+  .shell.duo { grid-template:"dock list view" minmax(0,1fr) / clamp(280px,28cqw,400px) clamp(290px,28cqw,390px) minmax(0,1fr); }
+  .duo > .list, .duo > .detail { display:flex; }
+  .duo > .list { grid-area:list; border-right:1px solid var(--t-line); }
+  .duo > .list .top, .duo > .detail .top { padding-left:28px; padding-right:20px; }
+  .duo > .list .main { padding:8px 28px 28px; }
+  .duo > .detail .main { padding:8px 28px 28px; } .duo > .detail .bar { padding-inline:28px; }
+  .duo > .detail .top .iconbtn, .duo > .detail .badge { display:none; }
+  .duo .t1 { font-size:26px; }
+  .duo > .list .need .meta { grid-column:1/-1; } .duo > .list .need .act { grid-row:auto; }
+  .duo > .list .item > span:first-child { white-space:normal; }
+  .item[aria-current] { background:var(--t-shelf); font-weight:600; }
+  .replied { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(260px,1fr); gap:56px; max-width:1040px; } .sources { padding-top:14px; }
+}
+/* ---------- History ---------- */
+.top { container:top / inline-size; }
+.histbtn { display:inline-flex; align-items:center; gap:7px; min-height:44px; min-width:44px; justify-content:center; padding:0 10px; border:0; border-radius:22px; background:none; font:700 17px/1 var(--font-display); }
+@container top (max-width:345px) { .histbtn span { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
+@media (hover:hover) { .histbtn:hover, .hrow:hover { background:var(--t-shelf); } }
+.kept { margin:4px 0 14px; } .kept .textbtn { font-size:15px; }
+.find { position:relative; margin-bottom:18px; }
+.find svg { position:absolute; left:14px; top:14px; color:var(--t-ink-soft); pointer-events:none; }
+.find input, .pick { width:100%; min-height:50px; border:1px solid var(--t-control); border-radius:14px; background:var(--t-sheet); color:var(--t-ink); font-size:17px; }
+.find input { padding:0 14px 0 44px; -webkit-appearance:none; appearance:none; }
+.find input::placeholder { color:var(--t-ink-soft); opacity:1; }
+.pick { padding:0 12px; max-width:320px; display:block; margin:8px 0 18px; }
+.hrow { display:grid; grid-template-columns:30px minmax(0,1fr) auto; gap:0 12px; align-items:start; width:calc(100% + 24px); margin:0 -12px; padding:12px; min-height:68px; border:0; border-radius:12px; background:none; text-align:left; }
+.hrow .ttl { font-weight:600; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.hrow .meta { display:block; font-size:15px; color:var(--t-ink-soft); margin-top:2px; }
+.hrow .when { font-size:15px; line-height:1.5; color:var(--t-ink-soft); }
+.kind { width:30px; height:30px; display:grid; place-items:center; border-radius:50%; background:var(--t-save); color:var(--t-on-save); }
+.kind.q { background:var(--t-ask); color:var(--t-on-ask); border-bottom-left-radius:5px; }
+.more { padding:18px 0 4px; }
+.more .btn { width:100%; max-width:360px; }
+.bone { background:var(--t-shelf); border-radius:6px; height:16px; } .bone.k { width:30px; height:30px; border-radius:50%; }
+.asof { display:grid; grid-template-columns:auto 1fr; gap:10px; margin:14px 0 0; font-size:15px; line-height:1.4; }
+.past .answer { padding-top:16px; }
+.tick { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px; align-items:center; padding:10px 0; min-height:60px; }
+.status-row { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:0 12px; align-items:center; min-height:50px; }
+.status-row strong { display:block; }
+.offer { background:var(--t-sheet); border-radius:18px; padding:14px 16px 16px; }
+.offer p { margin-top:4px; } .offer .acts { display:flex; gap:8px; margin-top:12px; }
+.lock { height:100%; background:#1b1d20; color:#fff; padding:calc(var(--sat,0px) + 48px) 14px 40px; display:flex; flex-direction:column; align-items:center; }
+.lock .clock { font:700 92px/1 var(--font-display); letter-spacing:-.03em; font-variant-numeric:tabular-nums; margin:4px 0 48px; }
+.push { width:100%; max-width:400px; display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:0 12px; align-items:center; padding:14px; border:0; border-radius:22px; background:#f1f4f7; color:#111927; text-align:left; --t-save:#0b4dbf; --t-ground:#f1f4f7; }
+.push .mark { width:38px; height:38px; grid-row:span 2; }
+.push span:last-child { grid-column:2/-1; }
+.lock :focus-visible { outline-color:#fff; }
+@container app (max-width:760px) { .qhead .textbtn.danger { color:inherit; } }
+@container app (min-width:761px) { .phone-only { display:none; } p.wide-text { display:block; margin:12px 0 14px; } }
+@container app (min-width:980px) {
+  .hrow[aria-current] { background:var(--t-shelf); }
+  .past { max-width:640px; }
+  .duo .qhead .q { font-size:26px; margin-inline:28px; max-width:calc(100% - 56px); }
+  .duo > .detail .qhead .top { padding-left:28px; }
+}
+/* Short phones, then phones on their side: keep the button on screen */
+@container app (max-height:700px) and (max-width:760px) {
+  .dock:not(.rec) .key { width:104px; height:104px; margin:12px 0 8px; }
+  .rec .time { font-size:64px; }
+  .rec .ctl .key { width:112px; height:112px; }
+}
+@container app (max-height:520px) and (min-width:761px) {
+  .shell { grid-template-columns:300px minmax(0,1fr); }
+  .dock, .dock.wide-only { padding:14px 20px; overflow:auto; justify-content:safe center; }
+  .dock .key { width:112px; height:112px; margin:14px 0 8px; } .say { font-size:20px; }
+  .rec .time { font-size:48px; margin:4px 0 0; } .rec canvas { min-height:38px; margin:4px 0; }
+  .rec .ctl { grid-template-columns:1fr auto 1fr; } .rec .ctl .cancel { order:0; justify-self:start; } .rec .ctl > span { display:block; }
+  .rec .ctl .key { width:88px; height:88px; } .rec .after p + p { display:none; }
+  .gate .field, .gate .in { padding:24px 32px; } .gate.signin .t1 { font-size:36px; }
+  .phone-text { display:inline; } .wide-text { display:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  *,*::before,*::after { animation:none!important; transition:none!important; }
+}
+</style>
+</head>
+<body>
+<div class="bench" id="bench">
+  <nav class="panel" id="panel" aria-label="Mockup screens">
+    <p class="ptitle">secondBrain mockup</p>
+    <p>Pick a state, or use the app itself. The microphone, waits and data are simulated. In Ask, type something about the kitchen floor to get an answer. Anything else finds nothing.</p>
+    <div class="opts" id="opts"></div>
+    <button class="full" id="full">Fill the window</button>
+    <div id="nav"></div>
+  </nav>
+  <div class="stage">
+    <div class="device" id="device">
+      <div class="status" aria-hidden="true"><span>18:42</span><i></i><svg width="26" height="13" viewBox="0 0 26 13" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="22" height="12" rx="3.5"/><rect x="2.5" y="2.5" width="15" height="8" rx="2" fill="currentColor"/><path d="M24.5 4.5v4"/></svg></div>
+      <div class="app" id="app"></div>
+      <div class="toast" id="toast" role="status"></div>
+      <div class="homebar" aria-hidden="true"></div>
+    </div>
+  </div>
+</div>
+<button class="pill" id="pill" aria-expanded="false" ><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg><span>Mockup screens</span></button>
+<div class="vh" id="live" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const app = $('#app'), device = $('#device'), live = $('#live');
+const still = matchMedia('(prefers-reduced-motion:reduce)');
+
+/* ---------- Icons ---------- */
+const P = {
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  ask:'<path d="M9.2 9.2a2.9 2.9 0 1 1 4.3 2.6c-1 .6-1.5 1.1-1.5 2.2M12 17.4v.1"/>',
+  bubble:'<path d="M4 20v-8a8 8 0 1 1 8 8H4Z"/><path d="M9.8 10a2.3 2.3 0 1 1 3.3 2.1c-.8.4-1.1.9-1.1 1.6M12 16.3v.1"/>',
+  check:'<path d="m5 12.5 4.5 4.5L19 7.5"/>', alert:'<path d="M12 8v5M12 16.4v.1"/><circle cx="12" cy="12" r="9"/>',
+  up:'<path d="M12 19V6M6.5 11 12 5.5 17.5 11"/>', back:'<path d="m14.5 5-7 7 7 7"/>', pencil:'<path d="m5 19 1-4L16.5 4.5l3 3L9 18l-4 1Z"/>',
+  gear:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/>',
+  folder:'<path d="M3.5 18.5v-13h6l2 2.5h9v10.5h-17Z"/>', out:'<path d="M8 16 17 7M9.5 7H17v7.5"/>', undo:'<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/>',
+  lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', phone:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+  hist:'<path d="M4.6 9A8 8 0 1 1 4 12M4 4.500V9h4.500M12 8v4.500l3 1.700"/>', bell:'<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15L6 16ZM10 21h4"/>', belloff:'<path d="M6 16V11c0-1 .3-2 .8-2.900M9.500 5.500A6 6 0 0 1 18 11v4M16 18H4.500L6 16M10 21h4M4 4l16 16"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', play:'<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/>', pause:'<path d="M8.5 6v12M15.5 6v12"/>', search:'<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>'
+};
+const ic = (n, s = 20, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
+const stopIc = '<svg width="52" height="52" viewBox="0 0 52 52" aria-hidden="true"><rect x="5" y="5" width="42" height="42" rx="9" fill="currentColor"/></svg>';
+const writing = '<span class="lines" aria-hidden="true"><i></i><i></i><i></i></span>';
+const logo = '<svg class="mark" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M15 1a14 14 0 1 1 0 28H4a3 3 0 0 1-3-3V15A14 14 0 0 1 15 1Z"/><path fill="none" stroke-width="3" stroke-linecap="round" d="M9 13v4M15 9v12M21 12.500v5"/></svg>';
+const G = '<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.15-3.090-.38-4.550H24v9.020h12.940c-.58 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590A14.500 14.500 0 0 1 9.770 24c0-1.600.28-3.140.76-4.590l-7.980-6.190A24 24 0 0 0 0 24c0 3.880.92 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>';
+
+/* ---------- Invented sample content ---------- */
+const TRANSCRIPT = `Vale, idea para la terraza. Quiero poner riego por goteo antes de mayo, with a timer so I can leave in August without asking anyone to water things.
+
+Necesito medir la barandilla, creo que son unos cuatro metros. Also check if the outside tap has the right thread, me parece que es de tres cuartos.
+
+Y comprar albahaca, tomate cherry y hierbabuena. The mint goes in its own pot because it takes over everything.`;
+const NOTES = [
+  { t:'Riego por goteo en la terraza', x:'Riego con temporizador antes de mayo, para poder irse en agosto. Medir la barandilla, unos 4 m, y mirar la rosca del grifo exterior.', tags:'#terraza #proyecto', links:'Terraza, Vacaciones de agosto' },
+  { t:'Plantas para la primavera', x:'Albahaca, tomate cherry y hierbabuena. La hierbabuena, en su propia maceta.', tags:'#terraza #compras', links:'Terraza' }
+];
+const RESULTS = { terraza:['18:42, 0:48', NOTES], school:['16:05, 0:36', [{ t:'Questions for the school meeting', x:'Ask about the March trip, the new reading hours and who signs the forms.', tags:'#school', links:'School calendar' }]], lentejas:['13:20, 1:54', [{ t:'Lentejas de la tía Pilar', x:'Sofreír la cebolla despacio, el pimentón fuera del fuego y cuarenta minutos a fuego lento.', tags:'#receta', links:'Recetas' }]], bike:['10:12, 0:22', [{ t:'Bike service', x:'Front brake pads are nearly gone. The chain clicks on climbs, so ask them to check it for wear.', tags:'#bike', links:'Bike' }]] };
+const QUESTION = '¿Qué decidimos sobre el suelo de la cocina?';
+const ANSWER = ['Decidisteis poner gres porcelánico gris claro, en piezas de 60 × 60, y descartar el vinilo porque se marcaba con las sillas.<C1>', 'Falta elegir el color de la junta. El presupuesto más reciente es de 1.340 € con colocación incluida, y caduca el 30 de enero.<C2>'];
+const SOURCES = [
+  { t:'Kitchen floor options', f:'projects/kitchen', d:'2 Dec', x:'“Vinyl is out, the chairs leave marks. Going with light grey porcelain, 60 × 60.”' },
+  { t:'Presupuestos cocina', f:'projects/kitchen', d:'11 Dec', x:'“Colocación incluida: 1.340 €. Válido hasta el 30 de enero. Pendiente: color de la junta.”' }
+];
+const FOLDERS = ['finances', 'health', 'inbox', 'journal', 'people', 'projects'];
+
+/* ---------- State ---------- */
+const S = { id:'home', mode:'save', theme:null, view:'phone', text:TRANSCRIPT, q:QUESTION, typed:'', res:'terraza', audioGone:false, blocked:new Set(), flow:false, top:null, retried:false, hist:[], find:'', pages:1, older:'', keep:6, entry:'suelo', notify:'off', offer:false, offered:false,
+  people:[{n:'Marta Ferrer',e:'marta.ferrer@example.com',s:'pending',d:'Asked today, 09:14'},{n:'Tom Ashby',e:'tom.ashby@example.com',s:'allowed',d:'Allowed 3 Dec'},{n:'Iker Sola',e:'iker.sola@example.com',s:'blocked',d:'Blocked 18 Dec'}] };
+let timers = [], raf = 0, recState = null;
+const later = (f, ms) => timers.push(setTimeout(f, ms));
+const clear = () => { timers.forEach(clearTimeout); timers.forEach(clearInterval); timers = []; cancelAnimationFrame(raf); recState = null; };
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const esc = s => s.replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const say = t => { live.textContent = ''; setTimeout(() => live.textContent = t, 60); };
+let toastT; const toast = t => { $('#toast').textContent = t; clearTimeout(toastT); toastT = setTimeout(() => $('#toast').textContent = '', 3500); };
+
+/* ---------- Parts ---------- */
+const dv = (m, d) => `<span class="phone-text">${m}</span><span class="wide-text">${d}</span>`;
+const AWAY = dv('You can put the phone away.', 'You can close this tab.');
+let HL = 1; // heading level of the open pane: the other pane's headings step down
+const h = (t, c = 't1') => `<h${HL} class="${c}" tabindex="-1">${t}</h${HL}>`;
+const brand = tag => `<${tag} class="brand" translate="no">${logo}secondBrain</${tag}>`;
+const topHome = () => `<header class="top">${brand('div')}<span class="grow"></span><button class="histbtn" data-go="history">${ic('hist',22)}<span>History</span></button><button class="iconbtn" data-go="settings" aria-label="Settings">${ic('gear',24)}</button></header>`;
+const topBack = (label, m, to = 'home') => `<header class="top has-back"><button class="iconbtn" data-go="${to}" aria-label="Back">${ic('back',24)}</button><strong class="num">${label}</strong><span class="grow"></span>${m === 'save' ? `<span class="badge save">${ic('mic',18)}Save</span>` : ''}</header>`;
+function dock({ show = true, off = false, label, sub, only = false } = {}) {
+  const a = S.mode === 'ask';
+  label = label || (off ? 'Connect a vault first' : a ? 'Ask a question' : 'Record a note');
+  sub = sub || (off ? 'Save and Ask both need one' : a ? 'Nothing is added to your vault' : 'You check the text before it’s saved');
+  return `<section class="dock ${S.mode} ${show ? '' : 'wide-only'}" aria-label="Record">
+    ${only ? '' : `<fieldset class="switch"><legend class="vh">What should your voice do?</legend>
+      <label><input type="radio" name="mode" value="save" ${a ? '' : 'checked'}>${ic('mic',20)}Save</label>
+      <label><input type="radio" name="mode" value="ask" ${a ? 'checked' : ''}>${ic('bubble',20)}Ask</label>
+    </fieldset>`}
+    <button class="key" data-act="record" ${off ? 'disabled' : ''} aria-label="${label}">${off ? ic('lock',48) : a ? ic('ask',84,1.8) : ic('mic',68,1.8)}</button>
+    <p class="say">${label}</p><p>${sub}</p>
+  </section>`;
+}
+/* A recording's own voice, drawn as lines of a page. n = tenths of a second. */
+const vpage = (n, rh = 30, seed = 0) => `<canvas class="vp" data-n="${n}" data-rh="${rh}" data-seed="${seed}" aria-hidden="true"></canvas>`;
+
+const pane = (cls, top, main, { bar = '', fill = false, head = '' } = {}) => `<section class="pane ${cls}">${head || top}<main class="main ${fill ? 'fill' : ''}">${main}</main>${bar ? `<div class="bar">${bar}</div>` : ''}</section>`;
+/* Ask, settings and people: one view beside the instrument */
+const single = (top, main, o = {}) => { HL = 1; return `<div class="shell ${o.cls || ''}">${pane('detail', top, typeof main === 'function' ? main() : main, o)}${o.rec || dock(o.dock || { show:false })}</div>`; };
+/* Save: the recordings and the open one. A phone shows one of the two. */
+function duo(home, id, o = {}) {
+  HL = home && !o.rec ? 1 : 2; const l = list();
+  HL = home ? 2 : 1; const d = DETAIL[id] ? DETAIL[id]() : { top:'', main:'' };
+  const asMain = s => s.replace('<main', '<div').replace('</main>', '</div>');
+  const L = pane('list', topHome(), l), D = pane('detail', d.top, d.main, d);
+  return `<div class="shell duo ${home ? 'at-home' : 'at-detail'}">${home ? L : asMain(L)}${home ? asMain(D) : D}${o.rec || dock({ show:home, ...(d.dock && !home ? d.dock : {}) })}</div>`;
+}
+
+/* ---------- Recordings list ---------- */
+const FIRST = 'Vale, idea para la terraza. Quiero poner riego por goteo antes de mayo…';
+const need = (t, st, meta, act = '', extra = '') => `<li class="need"><span class="ttl">${t}</span><span class="act">${act}</span><span class="meta">${st}<span class="num">${meta}</span></span>${extra}</li>`;
+const stReview = `<span class="st act">${ic('pencil',17)}Ready to review</span>`;
+const stFail = `<span class="st err">${ic('alert',17)}Couldn’t transcribe</span>`;
+const stWork = t => `<span class="st">${writing}${t}</span>`;
+function list() {
+  const top = S.top || 'review', G = [];
+  const failed = S.retried || S.first ? '' : need('Recording, 2:05', stFail, '17:20', '<button class="btn sm" data-act="retry">Retry</button>');
+  const retried = S.retried ? need('Recording, 2:05', stWork('Transcribing…'), '17:20') : '';
+  const work = {
+    uploading:`<li class="need"><strong class="whole">Recording, 0:48</strong><div class="whole meter" role="progressbar" aria-label="Upload" aria-valuemin="0" aria-valuemax="100" aria-valuenow="62"><i style="width:62%"></i></div><p class="small whole">Keep the app open until this finishes.</p></li>`,
+    busy:need('Recording, 0:48', `<span class="st">${writing}Transcribing… <span class="num" data-since="14">14 s</span></span>`, '', '<button class="btn sm" data-go="transcribing">Open</button>', `<p class="small whole">It’s uploaded. ${AWAY}</p>`)
+      + (S.flow || S.first ? '' : need('Recording, 1:12', `<span class="st">${ic('clock',17)}Uploaded, waiting its turn</span>`, '18:41') + need('Ideas para el cumple de la abuela', stWork('Writing notes…'), '18:20')),
+    writing:need(FIRST, stWork('Writing notes…'), '18:42', '<button class="btn sm" data-go="writing">Open</button>')
+  }[top] || '';
+  if (work || retried) G.push([top === 'uploading' ? 'Uploading…' : 'Working on it', work + retried]);
+  const needs = {
+    review:need(FIRST, stReview, '18:42', '<button class="btn save sm" data-go="review">Review</button>'),
+    local:`<li class="need" role="alert"><strong class="whole">Recording, 0:48</strong><span class="whole st err">${ic('alert',17)}Upload failed</span><p class="small whole">It’s safe on this phone. It just hasn’t reached the server.</p><div class="acts"><button class="btn save sm" data-act="upload">Try again</button><button class="btn sm danger" data-act="discard">Discard…</button></div></li>`
+  }[top] || '';
+  if (needs || failed) G.push(['Needs you', needs + failed]);
+  const tag = (t, i) => i ? `<h${HL + 1} class="t2">${t}</h${HL + 1}>` : `<h${HL} class="t1" tabindex="-1">${t}</h${HL}>`;
+  const cur = r => DETAIL[S.id] && ['result','undone'].includes(S.id) && S.res === r ? 'aria-current="true"' : '';
+  const done = [['school','Questions for the school meeting'],['lentejas','Lentejas de la tía Pilar'],['bike','Bike service']];
+  for (let i = done.length; i--;) if (!S.hist.some(e => e.id === done[i][0])) done.splice(i, 1);
+  if (top === 'done') done.unshift(['terraza','Riego por goteo en la terraza']);
+  return G.map(([t, x], i) => `<section class="group">${tag(t, i)}<ul class="sheet">${x}</ul></section>`).join('') + offerCard()
+    + (!done.length && G.length ? '' : `<section class="group">${tag('Saved today', G.length)}<ul class="plain">${done.map(([r, t]) => `<li><button class="item" data-res="${r}" ${cur(r)}><span>${t}</span><span>${ic('check',16)}${RESULTS[r][1].length === 1 ? '1 note' : '2 notes'}</span></button></li>`).join('')}</ul></section>`);
+}
+
+/* ---------- One recording: what the open pane shows ---------- */
+const failBox = (t, b, acts = '') => `<div class="alert" role="alert"><h${HL} class="t2" tabindex="-1">${ic('alert',24)}${t}</h${HL}><p>${b}</p>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
+const step = (icon, t, sub, later) => `<li class="${later ? 'later' : ''}"><span>${icon}</span><div>${later ? t : `<strong>${t}</strong>`}${sub ? `<p class="soft small">${sub}</p>` : ''}</div></li>`;
+const DETAIL = {
+  waiting:() => ({ top:topBack('18:42, 0:48'), main:`${h('Recording, 0:48')}<p style="margin:8px 0 18px">${S.top === 'local' ? 'Still on this phone, waiting to upload.' : 'On its way to the server.'}</p>${vpage(480)}` }),
+  none:() => ({ top:'<div class="top"></div>', main:`${h('Nothing open')}<p class="soft" style="margin-top:8px">Pick a recording, or make a new one.</p>` }),
+  transcribing:() => ({ top:topBack('18:42, 0:48', 'save'), main:`${h('Turning speech into text')}<div style="margin:18px 0 14px">${vpage(480)}</div><ol class="steps">${step(ic('check',22), 'Uploaded')}${step(writing, 'Transcribing…', 'Started <span class="num" data-since="38">38 s</span> ago. A one-minute note can take tens of seconds.')}${step(ic('pencil',20), 'Your turn: check the text', '', true)}</ol><p style="margin-top:10px">${AWAY} The text will be waiting here.</p>` }),
+  review:() => ({ top:topBack('18:42, 0:48', 'save'), fill:true, main:`${h('Check the text')}
+    ${S.audioGone ? '' : `<div class="player"><button class="iconbtn" data-act="play" aria-label="Play recording">${ic('play',22)}</button><canvas class="vp" data-n="480" data-one aria-hidden="true"></canvas><span class="num soft" id="ptime">0:48</span></div>`}
+    <label class="vh" for="tx">Transcript</label><textarea class="edit" id="tx" name="transcript" autocomplete="off">${esc(S.text)}</textarea>
+    <p class="small">Meant as a question? <button class="textbtn" data-act="toask">Ask this instead</button></p>`,
+    bar:`<p class="small soft" id="cnote">Sends the text to Claude${S.audioGone ? '' : ', deletes the audio'}.</p><button class="btn save" data-act="create" aria-describedby="cnote">Create notes</button><button class="btn danger" data-act="discard">Discard…</button>` }),
+  writing:() => ({ top:topBack('18:42, 0:48', 'save'), main:`${h('Writing your notes')}<ol class="steps" style="margin:10px 0">${step(writing, 'Choosing titles, tags and links…', 'Started <span class="num" data-since="9">9 s</span> ago')}</ol><p style="margin-bottom:16px">${AWAY} The notes will show up here.</p><div class="said">${esc(S.text)}</div>` }),
+  result:() => { const r = RESULTS[S.res], n = r[1].length; return { top:topBack(r[0], 'save'), main:`${h(n === 1 ? '1 note created' : `${n} notes created`)}<div class="sheet" style="margin-top:12px">${r[1].map((x, i) => `<article class="note" ${i ? 'style="border-top:1px solid var(--t-line)"' : ''}><h${HL + 1} class="t2">${x.t}</h${HL + 1}><p>${x.x}</p><div class="meta"><span>${ic('folder',16)}inbox</span><span>${x.tags}</span><span>Links to ${x.links}</span></div><button class="btn sm" data-act="obsidian" aria-label="Open ${x.t} in Obsidian">Open in Obsidian${ic('out',18)}</button></article>`).join('')}</div>
+    ${S.res === 'terraza' ? `<details class="heard"><summary>What you said</summary><div class="said">${esc(S.text)}</div></details>` : ''}<p class="soft small" style="margin-top:10px">Not in Obsidian yet? Give it a moment to sync.</p>`,
+    bar:`<button class="btn save" data-act="finish">Done</button><button class="btn" data-act="undo">${ic('undo',20)}Undo</button>` }; },
+  undone:() => { const n = RESULTS[S.res][1].length; return { top:topBack(RESULTS[S.res][0], 'save'), main:`${h(n === 1 ? 'Note removed' : 'Both notes removed')}<p style="margin:8px 0 16px">Your vault is as it was before. The text is still here if you want to try again.</p>${S.res === 'terraza' ? `<div class="said">${esc(S.text)}</div>` : ''}`,
+    bar:'<button class="btn save" data-go="review">Edit the text</button><button class="btn danger" data-act="discard">Discard…</button>' }; },
+  'write-failed':() => ({ top:topBack('18:42, 0:48', 'save'), main:`${failBox('Couldn’t write the notes', 'Nothing was added to your vault. Your text is kept.')}<div class="said" style="margin-top:12px">${esc(S.text)}</div>`,
+    bar:'<button class="btn save" data-act="create">Try again</button><button class="btn" data-go="review">Edit text</button>' }),
+  interrupted:() => ({ top:topBack('Recording', 'save'), main:`${h('Recording stopped at 0:41')}<p style="margin:8px 0 18px">You left the app or the phone locked. Everything up to 0:41 is safe on this phone. Anything after that wasn’t recorded.</p>${vpage(410)}`,
+    bar:'<button class="btn save" data-act="upload">Keep 0:41</button><button class="btn danger" data-act="discard">Discard…</button>' }),
+  'mic-denied':() => ({ top:topBack('Recording'), dock:{ show:true, only:true, label:'Try again', sub:'Then tap Allow' }, main:`<div class="stack">${failBox('The microphone is off', 'secondBrain isn’t allowed to use it, so nothing was recorded.')}<ol class="howto stack" style="--gap:8px"><li><span>Close secondBrain and open it again.</span></li><li><span>Tap the record button, then <strong>Allow</strong>.</span></li><li><span>If it doesn’t ask, turn the microphone on for Safari in the iPhone’s Settings app.</span></li></ol></div>` })
+};
+
+/* ---------- Recorder ---------- */
+function recorder() {
+  const a = S.mode === 'ask';
+  return `<section class="dock ${S.mode} rec" aria-label="${a ? 'Recording a question' : 'Recording a note'}">
+    <h1 class="head" tabindex="-1">${ic(a ? 'bubble' : 'mic',22)}${a ? 'Recording a question' : 'Recording a note'}</h1>
+    <p class="time" id="time" role="timer">0:00</p>
+    <p id="hear" class="small">Listening…</p>
+    <canvas id="voice" aria-hidden="true"></canvas>
+    <p class="keep">${ic('phone',22)}<span>${dv('Keep this screen open. Locking the phone or switching apps stops the recording.', 'Keep this tab open until you stop.')}</span></p>
+    <div class="ctl"><button class="cancel textbtn" data-act="cancel">Cancel…</button>
+      <button class="key" data-act="stop" aria-label="${a ? 'Stop and ask' : 'Stop and keep the note'}">${stopIc}</button><span></span>
+      <div class="after"><p class="say">${a ? 'Stop and ask' : 'Stop'}</p><p>${a ? 'Nothing is added to your vault' : 'You check the text next'}</p></div></div>
+  </section>`;
+}
+
+/* ---------- Ask ---------- */
+const askHome = () => `<div class="stack asking">${h('What do you want to find?')}
+    <form class="askbox" data-act="typed"><label class="vh" for="q">Type a question</label>
+      <textarea class="edit" id="q" name="question" autocomplete="off" placeholder="Type a question, or use the big button to speak…" enterkeyhint="send">${esc(S.typed)}</textarea>
+      <button class="btn ask sm">Ask</button></form>
+    <p class="soft small">Answers come only from your vault. Typing is quicker than speaking.</p></div>`;
+const qhead = () => `<div class="qhead">${topBack('You asked', '', 'home-ask')}<h1 class="q" tabindex="-1">${esc(S.q)}</h1></div>`;
+const srcList = (list = SOURCES) => `<h2 class="t2">Notes used</h2><ul class="plain">${list.map((s, i) => `<li><a class="src" href="#" data-act="obsidian"><span class="cite">${i + 1}</span><span><strong>${s.t}</strong><br><span class="soft small">${s.f}, ${s.d}</span></span>${ic('out',20)}<span class="x">${s.x}</span><span class="vh">Open in Obsidian</span></a></li>`).join('')}</ul>`;
+const ansHtml = (a = ANSWER) => a.map(p => `<p>${p.replace(/(\S+)<C(\d)>/g, '<span style="white-space:nowrap">$1 <span class="cite"><span class="vh">note </span>$2</span></span>')}</p>`).join('');
+const editBtn = '<button class="btn" data-act="editq">Edit question</button>';
+
+/* ---------- History (invented) ---------- */
+/* k: q = question, r = recording. src and made point at notes in the vault. */
+const N = (t, f, d, x) => ({ t, f, d, x });
+const HISTORY = () => [
+  { id:'suelo', k:'q', at:'2026-12-25T17:58', lang:'es', t:QUESTION, a:ANSWER, src:SOURCES },
+  { id:'school', k:'r', at:'2026-12-25T16:05', len:'0:36', t:'Questions for the school meeting', tx:'Questions for the school meeting on Thursday. Ask about the March trip, and what the new reading hours are. Y preguntar quién firma las autorizaciones.', made:['Questions for the school meeting'] },
+  { id:'lentejas', k:'r', at:'2026-12-25T13:20', len:'1:54', t:'Lentejas de la tía Pilar', tx:'Receta de lentejas de la tía Pilar. La cebolla se sofríe muy despacio. El pimentón, siempre fuera del fuego. Luego cuarenta minutos a fuego lento, sin remover demasiado.', made:['Lentejas de la tía Pilar'] },
+  { id:'bike', k:'r', at:'2026-12-25T10:12', len:'0:22', t:'Bike service', tx:'Bike service. The front brake pads are nearly gone, and the chain clicks on climbs. Ask them to check it for wear.', made:['Bike service'] },
+  { id:'lock', k:'q', at:'2026-12-24T19:41', t:'Where is the spare key for the bike lock?', none:true },
+  { id:'regalo', k:'r', at:'2026-12-24T12:03', len:'0:31', t:'Ideas de regalo para Nora', tx:'Ideas de regalo para Nora. Un cuaderno de dibujo grande, lápices acuarelables, or that book about lighthouses she kept picking up.', made:['Ideas de regalo para Nora'] },
+  { id:'boiler', k:'q', at:'2026-12-14T20:26', lang:'en', t:'What did the technician say about the boiler?', a:['The pressure should stay between 1.2 and 1.5 bar, and it needs a new expansion vessel within a year.<C1>'], src:[N('Revisión de la caldera','house','20 Oct','“Presión entre 1,2 y 1,5. Cambiar el vaso de expansión antes de un año.”')] },
+  { id:'taller', k:'r', at:'2026-12-03T18:15', len:'3:10', t:'Notes from the pottery workshop', tx:'Notes from the pottery workshop. Wedge the clay longer than you think. El esmalte azul queda mejor con dos capas finas que con una gruesa. Next session is on the 17th.', made:['Pottery workshop', 'Glaze tests'] },
+  { id:'porto', k:'q', at:'2026-11-29T22:08', lang:'es', t:'¿Qué sitios quería visitar en Oporto?', a:['La librería Lello a primera hora, el mercado de Bolhão y el paseo hasta la Foz al atardecer.<C1>'], src:[N('Oporto en primavera','travel','8 Nov','“Lello temprano, Bolhão, andar hasta la Foz para ver la puesta de sol.”')] },
+  { id:'running', k:'r', at:'2026-11-17T07:52', len:'0:58', t:'Running plan for the winter', tx:'Running plan for the winter. Three days a week, one of them long and slow. Los martes, cuestas. No more than ten percent extra each week.', made:['Running plan'] },
+  { id:'dentista', k:'r', at:'2026-11-05T11:34', len:'0:19', t:'Preguntar al dentista por la férula', tx:'Preguntar al dentista por la férula, si hay que cambiarla cada dos años. And ask what it costs.', made:['Dentista'] },
+  { id:'paint', k:'q', at:'2026-10-22T18:47', lang:'en', t:'Which white did we use in the hallway?', a:['A warm matt white, code W-214, two coats.<C1> There is half a tin left in the storage room.<C1>'], src:[N('Pintura del pasillo','house','3 Sep','“Blanco cálido mate W-214, dos manos. Queda medio bote en el trastero.”')] },
+  { id:'libro', k:'r', at:'2026-10-09T23:15', len:'1:22', t:'Ideas sueltas para el club de lectura', tx:'Ideas sueltas para el club de lectura. Proponer algo corto después de este. Maybe short stories, one per week, so nobody falls behind.', made:['Club de lectura'] },
+  { id:'plants', k:'r', at:'2026-09-19T10:40', len:'0:44', t:'Repot the lemon tree', tx:'Repot the lemon tree before it gets cold. Maceta de cuarenta centímetros, tierra para cítricos, y no regar hasta el día siguiente.', made:['Limonero'] },
+  { id:'wifi', k:'q', at:'2026-08-28T16:20', lang:'en', t:'What was the plan for the balcony shade?', a:['A two-metre cream awning fixed to the wall, because the railing can’t take the load.<C1>'], src:[N('Toldo del balcón','house','26 Aug','“Toldo crudo de dos metros, a la pared. La barandilla no aguanta.”')] },
+  { id:'camino', k:'r', at:'2026-07-11T21:05', len:'2:37', t:'Ruta por los Pirineos', tx:'Ruta por los Pirineos, tres días. First day short, up to the hut. El segundo, los lagos. And carry less food than last year.', made:['Ruta por los Pirineos'] }
+];
+const NOW = new Date('2026-12-25T18:45'), PAGE = 8;
+const PERIODS = { 1:'1 month', 3:'3 months', 6:'6 months', 12:'1 year', 0:'Forever' };
+const fd = (o, d) => new Intl.DateTimeFormat('en-GB', o).format(new Date(d));
+const longDate = d => `${fd({ day:'numeric', month:'long', year:'numeric' }, d)}, ${fd({ hour:'2-digit', minute:'2-digit' }, d)}`;
+const cutoff = m => { const d = new Date(NOW); d.setMonth(d.getMonth() - m); return d; };
+const tooOld = m => +m ? S.hist.filter(e => new Date(e.at) < cutoff(+m)) : [];
+const entries = n => `${n} ${n === 1 ? 'entry' : 'entries'}`;
+const dayGroup = d => { const days = Math.floor((new Date('2026-12-26T00:00') - new Date(d)) / 864e5); return days < 1 ? 'Today' : days < 2 ? 'Yesterday' : d.startsWith('2026-12') ? 'Earlier in December' : fd({ month:'long' }, d); };
+const madeText = e => e.k === 'q' ? (e.none ? 'Question, nothing found' : `Question, ${e.src.length} ${e.src.length === 1 ? 'note' : 'notes'} used`) : `Recording, ${e.made.length ? `${e.made.length} ${e.made.length === 1 ? 'note' : 'notes'}` : 'no notes'}`;
+const kind = e => `<span class="kind ${e.k}">${ic(e.k === 'q' ? 'ask' : 'mic', 18, 2.2)}</span>`;
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const found = () => { const q = plain(S.find.trim()); return q ? S.hist.filter(e => plain([e.t, e.tx || '', ...(e.a || []), ...(e.made || []), ...(e.src || []).flatMap(s => [s.t, s.x])].join(' ').replace(/<C\d>/g, '')).includes(q)) : S.hist; };
+function historyRows(open) {
+  const all = found(), shown = all.slice(0, S.pages * PAGE), G = [];
+  if (!all.length) return `<div class="stack"><h${HL + 1} class="t2">No matches</h${HL + 1}><p>Nothing in your history contains “${esc(S.find.trim())}”.</p><button class="btn sm" data-act="clearfind">Clear search</button></div>`;
+  shown.forEach(e => { const g = dayGroup(e.at); if (!G.length || G[G.length - 1][0] !== g) G.push([g, []]); G[G.length - 1][1].push(e); });
+  const left = all.length - shown.length;
+  const more = S.older === 'loading' ? `<p class="st" role="status">${writing}Loading older entries…</p>`
+    : S.older === 'failed' ? `<div role="alert"><p class="st err" style="margin-bottom:10px">${ic('alert',18)}Couldn’t load older entries</p><button class="btn sm" data-act="older">Try again</button></div>`
+    : left ? '<button class="btn" data-act="older">Show older</button>'
+    : S.find.trim() ? '' : `<p class="soft small">That’s everything.${+S.keep ? ` Older entries are deleted after ${PERIODS[S.keep]}.` : ''}</p>`;
+  return G.map(([g, es]) => `<section class="group"><h${HL + 1} class="t2" style="margin-bottom:2px">${g}</h${HL + 1}><ul class="plain">${es.map(e => `<li><button class="hrow" data-entry="${e.id}" ${open === e.id ? 'aria-current="true"' : ''}>${kind(e)}<span><span class="ttl">${esc(e.t)}</span><span class="meta">${madeText(e)}</span></span><span class="when num">${/day/.test(g) ? fd({ hour:'2-digit', minute:'2-digit' }, e.at) : fd({ day:'numeric', month:'short' }, e.at)}</span></button></li>`).join('')}</ul></section>`).join('') + `<div class="more">${more}</div>`;
+}
+const keptLine = () => `<p class="soft small kept">${+S.keep ? `Kept for ${PERIODS[S.keep]}.` : 'Kept forever.'} <button class="textbtn" data-go="settings-history">Change or delete all</button></p>`;
+const historyList = (open, state) => h('History')
+  + (state === 'empty' ? `<div class="stack" style="margin-top:8px"><p>Nothing here yet. Your questions and answers, and the text of your recordings, will be listed here.</p><p class="soft small">${+S.keep ? `Kept for ${PERIODS[S.keep]}.` : 'Kept forever.'} You can change that in Settings.</p></div>`
+  : state === 'failed' ? `<div class="alert" role="alert" style="margin-top:12px"><h${HL + 1} class="t2">${ic('alert',24)}Couldn’t load your history</h${HL + 1}><p>Nothing was lost. Check your connection and try again.</p><div class="acts"><button class="btn ink sm" data-go="history">Try again</button></div></div>`
+  : state === 'loading' ? `<p class="vh" role="status">Loading your history…</p><div style="margin-top:24px" aria-hidden="true">${[72, 54, 80, 46, 64].map(w => `<div class="hrow"><span class="bone k"></span><span><span class="bone" style="display:block;width:${w}%"></span><span class="bone" style="display:block;width:38%;height:13px;margin-top:9px"></span></span></div>`).join('')}</div>`
+  : `${keptLine()}<div class="find">${ic('search',22)}<label class="vh" for="find">Search your history</label><input id="find" name="find" type="search" autocomplete="off" enterkeyhint="search" placeholder="Search history…" value="${esc(S.find)}"></div><div id="hlist">${historyRows(open)}</div>`);
+const historyTop = () => `<header class="top has-back"><button class="iconbtn" data-go="home" aria-label="Back">${ic('back',24)}</button><strong>Home</strong></header>`;
+const entryTop = () => `<header class="top has-back"><button class="iconbtn" data-go="history" aria-label="Back">${ic('back',24)}</button><strong>${dv('History', S.hist.find(x => x.id === S.entry)?.k === 'q' ? 'Question' : 'Recording')}</strong><span class="grow"></span><button class="textbtn danger" data-act="delentry" style="padding:0 10px">Delete…</button></header>`;
+function entryView(e) {
+  if (!e) return { top:'<div class="top"></div>', main:'' };
+  if (e.k === 'q') return { head:`<div class="qhead">${entryTop()}<h${HL} class="q" tabindex="-1">${esc(e.t)}</h${HL}></div>`,
+    main:`<div class="past"><p class="asof">${ic('clock',20)}<span>${e.none ? 'Asked' : 'Answered'} ${longDate(e.at)}. <strong>${e.none ? 'Nothing was found then.' : 'Correct at that time.'}</strong> Your notes may have changed since.</span></p>${e.none ? '' : `<div class="answer" ${e.lang ? `lang="${e.lang}"` : ''}>${ansHtml(e.a)}</div><div class="sources" style="padding-top:26px">${srcList(e.src)}</div>`}</div>`,
+    bar:'<button class="btn ask" data-act="again">Ask again</button>' };
+  return { top:entryTop(), main:`<div class="past">${h(esc(e.t))}<p class="soft small" style="margin:6px 0 16px">Recorded ${longDate(e.at)}. ${e.len} long.</p><h${HL + 1} class="t2" style="margin-bottom:8px">What you said</h${HL + 1}><div class="said">${esc(e.tx)}</div><p class="soft small" style="margin-top:8px">The audio was deleted when you approved this text.</p>
+    ${e.made.length ? `<h${HL + 1} class="t2" style="margin-top:22px">Notes created</h${HL + 1}><ul class="plain">${e.made.map(t => `<li class="tick">${ic('folder',22)}<span><strong>${t}</strong></span><button class="btn sm" data-act="obsidian" aria-label="Open ${t} in Obsidian">Open${ic('out',18)}</button></li>`).join('')}</ul>` : '<p style="margin-top:16px">Its notes were undone.</p>'}</div>` };
+}
+function historyDuo(home, state) {
+  if (!state && !S.hist.length) { home = true; state = 'empty'; }
+  const e = state ? null : home ? found()[0] : S.hist.find(x => x.id === S.entry) || S.hist[0]; if (!home && e) S.entry = e.id;
+  const asMain = s => s.replace('<main', '<div').replace('</main>', '</div>');
+  if (home && !e) return `<div class="shell">${pane('detail', historyTop(), (HL = 1, historyList('', state)))}${dock({ show:false })}</div>`;
+  HL = home ? 1 : 2; const l = pane('list keep-back', historyTop(), historyList(e.id));
+  HL = home ? 2 : 1; S.entry = e.id; const v = entryView(e), d = pane('detail', v.top, v.main, v);
+  return `<div class="shell duo ${home ? 'at-home' : 'at-detail'}">${home ? l : asMain(l)}${home ? asMain(d) : d}${dock({ show:false })}</div>`;
+}
+/* Past answers feed "Ask again", and the sample question */
+const answerFor = q => S.hist.concat(HISTORY()).find(e => e.a && e.t === q) || (/suelo|cocina|kitchen|floor/i.test(q) ? { a:ANSWER, src:SOURCES, lang:'es' } : null);
+const remember = e => { S.hist = [e, ...S.hist.filter(x => x.id !== e.id)]; };
+
+/* ---------- History and notification settings ---------- */
+const historySet = () => set('History', 'Your questions and answers, the text of your recordings, and the list of them. Notes in Obsidian are never touched.',
+  `<label for="keep"><strong>Keep history for</strong></label><select class="pick" id="keep" name="keep">${[1, 3, 6, 12, 0].map(m => `<option value="${m}" ${+S.keep === m ? 'selected' : ''}>${PERIODS[m]}</option>`).join('')}</select>
+  <button class="btn sm danger" data-act="delall" ${S.hist.length ? '' : 'hidden'}>Delete all history…</button>${S.hist.length ? '' : '<p class="soft">Your history is empty.</p>'}`);
+const how = L => `<ol class="howto stack" style="--gap:8px;margin:12px 0 14px">${L.map(x => `<li><span>${x}</span></li>`).join('')}</ol>`;
+const statusRow = (icon, t, sub, btn) => `<div class="status-row">${icon}<span><strong>${t}</strong>${sub ? `<span class="soft small">${sub}</span>` : ''}</span>${btn || ''}</div>`;
+function notifySet() {
+  const b = {
+    off:statusRow(ic('belloff',22), 'Off', '', '<button class="btn sm" data-act="noton">Turn on</button>'),
+    on:statusRow(ic('bell',22), 'On', dv('On this phone', 'In this browser'), '<button class="btn sm" data-act="notoff">Turn off</button>'),
+    blocked:`${statusRow(ic('lock',22), dv('Blocked by the phone', 'Blocked by the browser'), 'secondBrain can’t turn this on by itself.')}<p class="wide-text">Allow notifications for this site in the browser’s settings, then check again.</p>${how(['Open the iPhone’s Settings app.', 'Tap Notifications, then secondBrain.', 'Turn on <strong>Allow Notifications</strong>.']).replace('howto', 'howto phone-only')}<button class="btn sm" data-act="notcheck">Check again</button>`,
+    home:`${statusRow(ic('phone',22), 'Not available yet', 'On iPhone it only works from the home screen.')}${how(['In Safari, tap the Share button.', 'Tap <strong>Add to Home Screen</strong>.', 'Open secondBrain from its new icon and come back here.'])}`
+  }[S.notify];
+  return set('Tell me when a transcript is ready', 'The message only says that a transcript is ready. It never shows what you said, because it can appear on a locked screen.', `<div id="notify">${b}</div>`);
+}
+const offerCard = () => S.offer && S.notify === 'off' ? `<section class="group"><div class="offer"><h${HL + 1} class="t2">Want a message when a transcript is ready?</h${HL + 1}><p class="small">It never shows what you said.</p><div class="acts"><button class="btn sm" data-act="noton">Turn on</button><button class="btn sm" data-act="notlater">No thanks</button></div></div></section>` : '';
+const lockScreen = () => `<div class="lock"><h1 class="vh">Locked phone with a notification</h1><p>${fd({ weekday:'long', day:'numeric', month:'long' }, NOW)}</p><p class="clock">18:43</p><button class="push" data-act="opennote">${logo}<strong>Transcript ready</strong><span class="small">now</span><span class="small">Tap to check the text.</span></button></div>`;
+
+/* ---------- Before you are in ---------- */
+const gate = (cls, title, body, btns) => `<div class="gate ${cls}"><div class="field">${brand('div')}<canvas class="art" data-quiet aria-hidden="true"></canvas></div><main class="in"><div class="stack">${h(title)}${body}</div>${btns}</main></div>`;
+
+/* ---------- Screens ---------- */
+const HOME = (top, id) => () => { S.top = top || S.top || 'review'; return duo(true, id || { review:'review', writing:'writing', done:'result', none:'none' }[S.top] || 'none'); };
+const SAVE = id => () => duo(false, id);
+const SCREENS = {
+  signin:['Sign in', () => { HL = 1; return `<div class="gate signin"><div class="field">${brand('div')}<canvas class="art" aria-hidden="true"></canvas></div><main class="in"><h1 class="t1" tabindex="-1">Say it. <span style="display:inline-block">Find it later.</span></h1><button class="google" data-go="home">${G}Sign in with Google</button><p class="small">New here? Sign in and the admin will be asked to let you in.</p></main></div>`; }],
+  pending:['Waiting for approval', () => { HL = 1; return gate('', 'Waiting for approval', '<p>You’re signed in as <strong>marta.ferrer@example.com</strong>.</p><p>The admin has to allow you before you can record or ask. You can close the app and check later.</p>', '<button class="btn wide" data-act="check">Check again</button><br><button class="textbtn" data-go="signin" style="margin-top:10px">Sign out</button>'); }],
+  blocked:['Blocked', () => { HL = 1; return gate('off', 'Your access is blocked', '<p>You’re signed in as <strong>iker.sola@example.com</strong>.</p><p>You can’t record or ask with this account. If you think that’s a mistake, contact the person who runs this app.</p>', '<button class="btn wide" data-go="signin">Sign out</button>'); }],
+
+  home:['Save', HOME(), 'save'],
+  'home-ask':['Ask', () => single(topHome(), askHome, { dock:{} }), 'ask'],
+  'home-empty':['First use', () => single(topHome(), () => `<div class="stack">${h('Nothing recorded yet')}<p>Tap the button and talk in English, Spanish or both.</p><p class="soft">You’ll get the text to check. Then it becomes notes in your vault.</p></div>`, { dock:{} }), 'save'],
+  'home-novault':['No vault connected', () => single(topHome(), () => `<div class="stack">${h('No vault connected')}<p>Your notes live in your own Obsidian vault. Until one is connected, there is nowhere to save and nothing to search.</p><button class="btn" data-act="novault">Vault settings</button></div>`, { dock:{ off:true } }), 'save'],
+  uploading:['Uploading', HOME('uploading', 'waiting'), 'save'],
+  'home-busy':['Transcribing, queued, writing', () => { if (S.flow && !S.offered) S.offer = true; return HOME('busy', 'transcribing')(); }, 'save'],
+  'notify-offer':['Offer to notify, after first upload', () => { S.offer = true; S.notify = 'off'; S.hist = []; S.retried = false; S.first = true; const x = HOME('busy', 'transcribing')(); S.first = false; return x; }, 'save'],
+  lock:['Notification on a locked phone', lockScreen],
+
+  recording:['Recording a note', () => { S.top = 'review'; return duo(true, 'review', { rec:recorder() }); }, 'save'],
+  'recording-ask':['Recording a question', () => single(topHome(), () => { HL = 2; return askHome(); }, { rec:recorder() }), 'ask'],
+  'mic-denied':['Microphone blocked', SAVE('mic-denied'), 'save'],
+  interrupted:['Recording interrupted', SAVE('interrupted'), 'save'],
+  'upload-failed':['Upload failed', HOME('local', 'waiting'), 'save'],
+
+  transcribing:['Transcribing (details)', () => { if (!S.flow) S.top = 'busy'; return duo(false, 'transcribing'); }, 'save'],
+  review:['Review the text', () => { S.top = 'review'; return duo(false, 'review'); }, 'save'],
+  writing:['Writing notes', () => { S.top = 'writing'; return duo(false, 'writing'); }, 'save'],
+  result:['Notes created', () => { if (S.res === 'terraza') S.top = 'done'; return duo(false, 'result'); }, 'save'],
+  undone:['Undone', SAVE('undone'), 'save'],
+  'write-failed':['Writing failed', SAVE('write-failed'), 'save'],
+
+  'ask-hearing':['Hearing the question', () => single(topBack('Question', '', 'home-ask'), () => `${h('Turning your question into text')}<div style="margin:18px 0">${vpage(62, 38, 140)}</div><ol class="steps">${step(writing, 'Transcribing…', '<span class="num" data-since="6">6 s</span> so far. Usually 10 seconds or more.')}${step(ic('search',20), 'Search your notes', '', true)}</ol><p style="margin-top:12px">Keep the app open for the answer.</p>`, { cls:'flood', bar:'<button class="btn" data-act="askagain">Cancel</button>' }), 'ask'],
+  'ask-searching':['Searching notes', () => single(topBack('You asked', '', 'home-ask'), () => `<h1 class="q" tabindex="-1">${esc(S.q)}</h1><ol class="steps" style="margin-top:18px">${step(writing, 'Reading your notes…', '<span class="num" data-since="3">3 s</span> so far')}</ol><p style="margin-top:6px">Keep the app open for the answer.</p>`, { cls:'flood', bar:`${editBtn}<button class="btn" data-act="askagain">Cancel</button>` }), 'ask'],
+  answer:['Answer', () => single('', () => { const e = answerFor(S.q) || { a:ANSWER, src:SOURCES, lang:'es' }; return `<div class="replied"><div class="answer" id="ans" lang="${e.lang}">${ansHtml(e.a)}</div><div class="sources" id="srcs">${srcList(e.src)}</div></div>`; }, { head:qhead(), bar:`<button class="btn ask" data-act="askagain">Ask another</button>${editBtn}` }), 'ask'],
+  'ask-none':['Nothing found', () => single('', () => `<div class="stack" style="padding-top:16px"><h2 class="t2">Nothing found in your vault</h2><p>No note answers this, in English or Spanish. Try other words, or save a note about it.</p>${S.blocked.size ? `<p class="soft small">Blocked folders weren’t searched: ${[...S.blocked].join(', ')}.</p>` : ''}${editBtn}</div>`, { head:qhead(), dock:{ only:true, label:'Ask something else' } }), 'ask'],
+  'ask-failed':['Ask failed', () => single('', () => { HL = 2; return `<div style="padding-top:14px">${failBox('Couldn’t get an answer', 'The connection dropped before the answer arrived. Your question is kept.', `<button class="btn ink sm" data-act="reask">Try again</button><button class="btn sm" data-act="editq">Edit question</button>`)}</div>`; }, { head:qhead(), dock:{ only:true, label:'Ask something else' } }), 'ask'],
+
+  settings:['Settings', () => single(topBack('Home'), () => settings())],
+  'settings-novault':['Settings, no vault', () => single(topBack('Home', '', 'home-novault'), () => settings(true), { dock:{ show:false, off:true } })],
+  history:['History', () => { S.older = ''; return historyDuo(true); }],
+  'history-answer':['Past answer', () => { if (S.hist.find(e => e.id === S.entry)?.k !== 'q') S.entry = 'boiler'; return historyDuo(false); }, null, () => toRow()],
+  'history-recording':['Past recording', () => { if (S.hist.find(e => e.id === S.entry)?.k !== 'r') S.entry = 'taller'; return historyDuo(false); }, null, () => toRow()],
+  'history-older':['Loading older entries', () => { S.older = 'loading'; return historyDuo(true); }, null, () => toEnd()],
+  'history-older-failed':['Older entries failed', () => { S.older = 'failed'; return historyDuo(true); }, null, () => toEnd()],
+  'history-nomatch':['Search, no matches', () => { S.find = 'dentist bill'; return historyDuo(true); }],
+  'history-loading':['Loading', () => historyDuo(true, 'loading')],
+  'history-empty':['Empty', () => historyDuo(true, 'empty')],
+  'history-failed':['Failed to load', () => historyDuo(true, 'failed')],
+  'history-delete':['Delete one entry', () => { S.entry = 'boiler'; return historyDuo(false); }, null, () => ACT.delentry()],
+  'settings-history':['Keep history for', () => single(S.back === 'history' ? topBack('History', '', 'history') : topBack('Home'), () => settings()), null, () => { scrollTo('#keep'); if (S.back) $('#keep').focus({ preventScroll:true }); }],
+  'settings-shorter':['Choose a shorter period', () => single(topBack('Home'), () => settings()), null, () => { scrollTo('#keep'); const k = $('#keep'); k.value = '1'; keepFor(k); }],
+  'settings-delete-all':['Delete all history', () => single(topBack('Home'), () => settings()), null, () => { scrollTo('#keep'); ACT.delall(); }],
+  'settings-notify-off':['Notifications off', () => { S.notify = 'off'; return single(topBack('Home'), () => settings()); }, null, () => scrollTo('#notify')],
+  'settings-notify-on':['Notifications on', () => { S.notify = 'on'; return single(topBack('Home'), () => settings()); }, null, () => scrollTo('#notify')],
+  'settings-notify-blocked':['Notifications blocked by the phone', () => { S.notify = 'blocked'; return single(topBack('Home'), () => settings()); }, null, () => scrollTo('#notify')],
+  'settings-notify-home':['Not on the home screen yet', () => { S.notify = 'home'; return single(topBack('Home'), () => settings()); }, null, () => scrollTo('#notify')],
+  admin:['Admin: people', () => single(topBack('Settings', '', 'settings'), admin)]
+};
+const toEnd = () => { const m = $('.shell .main', app); m.scrollTop = m.scrollHeight; };
+const toRow = () => { const m = $('.list .main', app), t = $('.hrow[aria-current]', app); if (m && t && t.offsetWidth) m.scrollTop = Math.max(0, t.getBoundingClientRect().bottom - m.getBoundingClientRect().bottom + 20); };
+const scrollTo = q => { const m = $('.main', app), t = $(q, m).closest('.set'); m.scrollTop = t.offsetTop - m.offsetTop; };
+const GROUPS = [['Sign in', ['signin','pending','blocked']], ['Home', ['home','home-ask','home-empty','home-novault','uploading','home-busy']], ['Recording', ['recording','recording-ask','mic-denied','interrupted','upload-failed']], ['Save', ['transcribing','review','writing','result','undone','write-failed']], ['Ask', ['ask-hearing','ask-searching','answer','ask-none','ask-failed']], ['History', ['history','history-answer','history-recording','history-delete','history-older','history-older-failed','history-nomatch','history-loading','history-empty','history-failed']], ['Settings and admin', ['settings','settings-novault','settings-history','settings-shorter','settings-delete-all','admin']], ['Notifications', ['notify-offer','settings-notify-off','settings-notify-on','settings-notify-blocked','settings-notify-home','lock']]];
+
+const set = (t, help, body) => `<section class="set"><div><h2 class="t2">${t}</h2>${help ? `<p class="soft small help">${help}</p>` : ''}</div><div class="body">${body}</div></section>`;
+const folder = f => { const b = S.blocked.has(f); return `<li class="folder ${b ? 'is-blocked' : ''}">${ic(b ? 'lock' : 'folder',22)}<span><strong>${f}</strong><span class="small ${b ? '' : 'soft'}">${b ? 'Blocked. Claude can’t read it.' : 'Claude can read it'}</span></span><button class="btn sm" data-folder="${f}" aria-label="${b ? 'Unblock' : 'Block'} ${f}">${b ? 'Unblock' : 'Block'}</button></li>`; };
+const bcount = () => S.blocked.size ? `${S.blocked.size} blocked` : 'None blocked';
+function settings(no) {
+  return h('Settings')
+    + set('Vault', '', no
+      ? `<p class="st err">${ic('alert',20)}Not connected</p><p style="margin-top:8px">For now, the admin has to connect a vault for you.</p>`
+      : `<p class="st act">${ic('check',20)}Connected</p><dl class="facts"><dt>Vault</dt><dd>Home vault</dd><dt>Last sync</dt><dd>2 minutes ago</dd><dt>New notes go to</dt><dd>inbox</dd></dl>`)
+    + (no ? '' : set('Blocked folders', 'Blocking stops Save and Ask from reading a folder from now on. It can’t take back what was already sent to the AI.', `<p class="st act" id="bcount">${bcount()}</p><ul class="plain" id="folders">${FOLDERS.map(folder).join('')}</ul>`)
+      + historySet() + notifySet() + set('People', 'Only you, as admin, see this.', `<p style="margin-bottom:12px">${waiting()}</p><button class="btn sm" data-go="admin">Manage people</button>`))
+    + set('Account', '', `<p style="margin-bottom:12px">you@example.com</p><button class="btn sm" data-go="signin">Sign out</button>`);
+}
+const waiting = () => { const n = S.people.filter(p => p.s === 'pending').length; return n ? `${n} ${n === 1 ? 'person is' : 'people are'} waiting to be let in.` : 'Nobody is waiting.'; };
+function admin() {
+  const B = { pending:p => `<div class="acts"><button class="textbtn danger" data-person="${p.e}" data-to="blocked" aria-label="Block ${p.n}">Block…</button><button class="btn ink sm" data-person="${p.e}" data-to="allowed" aria-label="Allow ${p.n}">Allow…</button></div>`,
+    allowed:p => `<button class="textbtn danger" data-person="${p.e}" data-to="blocked" aria-label="Block ${p.n}">Block…</button>`, blocked:p => `<button class="btn sm" data-person="${p.e}" data-to="allowed" aria-label="Allow ${p.n}">Allow…</button>` };
+  const g = (s, title) => { const l = S.people.filter(p => p.s === s), n = l.length + (s === 'allowed' ? 1 : 0); if (!n && s !== 'pending') return '';
+    return `<section class="group"><h2 class="t2">${title}${n ? ` <span class="soft num">${n}</span>` : ''}</h2>${n ? `<ul class="${s === 'pending' ? 'sheet' : 'plain'}">${s === 'allowed' ? '<li class="person"><div><strong>You</strong><br><span class="soft small">you@example.com</span></div><span class="soft small">Admin</span></li>' : ''}${l.map(p => `<li class="person"><div><strong>${p.n}</strong><br><span class="soft small">${p.e}<br>${p.d}</span></div>${B[s](p)}</li>`).join('')}</ul>` : '<p class="soft">Nobody is waiting.</p>'}</section>`; };
+  return `<div class="people">${h('People')}<p style="margin:8px 0 22px">Allowing someone never gives them access to your vault. They need to connect their own.</p>${g('pending','Waiting')}${g('allowed','Allowed')}${g('blocked','Blocked')}</div>`;
+}
+
+/* ---------- The voice page: level written left to right, line by line ---------- */
+function speech(i) { const w = Math.sin(i * .021) + Math.sin(i * .083 + 1) * .7; return w < -.55 ? .03 : Math.min(1, .16 + Math.abs(Math.sin(i * .61) * Math.cos(i * .37 + 2)) * .75 + Math.abs(Math.sin(i * 1.9)) * .15); }
+function draw(cv, samples, { rh = 38, upto = -1 } = {}) {
+  const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1, c = cv.getContext('2d');
+  if (cv.width !== Math.round(r.width * d) || cv.height !== Math.round(r.height * d)) { cv.width = Math.round(r.width * d); cv.height = Math.round(r.height * d); }
+  const css = getComputedStyle(cv);
+  c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, r.width, r.height); c.fillStyle = css.color;
+  const step = 5, per = Math.floor(r.width / step), rows = Math.max(1, Math.floor(r.height / rh)), used = Math.ceil(samples.length / per), skip = Math.max(0, used - rows);
+  for (let i = skip * per; i < samples.length; i++) { if (upto >= 0) c.fillStyle = i <= upto ? css.getPropertyValue('--t-save') : css.getPropertyValue('--t-control'); const y = (Math.floor(i / per) - skip) * rh + rh / 2, hh = Math.max(3, samples[i] * (rh - 8)); c.beginPath(); c.roundRect((i % per) * step, y - hh / 2, 3, hh, 1.5); c.fill(); }
+}
+const run = (n, seed = 0) => Array.from({ length:n }, (_, i) => speech(i + seed));
+function paint() {
+  app.querySelectorAll('canvas.vp').forEach(cv => { const w = cv.clientWidth; if (!w) return; const per = Math.floor(w / 5), n = +cv.dataset.n;
+    if ('one' in cv.dataset) { cv.style.height = '40px'; cv.bars = Array.from({ length:per }, (_, i) => speech(Math.floor(i / per * n))); draw(cv, cv.bars, { rh:40 }); return; }
+    const rh = +cv.dataset.rh; cv.style.height = Math.ceil(n / per) * rh + 'px'; draw(cv, run(n, +cv.dataset.seed), { rh }); });
+  const art = $('.art'); if (art && art.clientWidth) { const per = Math.floor(art.clientWidth / 5), rows = Math.floor(art.clientHeight / 38); if (rows > 0) draw(art, 'quiet' in art.dataset ? Array(Math.round((rows - .4) * per)).fill(.03) : run(Math.round((rows - .4) * per))); }
+}
+new ResizeObserver(() => paint()).observe(app);
+function startRec(from) {
+  const s = recState = { t0:performance.now() - from * 1000, n:0, samples:[], paused:false, armed:performance.now() + 600 };
+  let last = 0;
+  const tick = now => {
+    if (recState !== s) return;
+    if (!s.paused && now - last > (still.matches ? 500 : 60)) {
+      last = now; const el = (now - s.t0) / 1000; s.el = el;
+      while (s.n < el * 10) s.samples.push(speech(s.n++));
+      $('#time').textContent = fmt(el); draw($('#voice'), s.samples);
+      const quiet = s.samples.slice(-15).every(v => v < .05); $('#hear').textContent = el > 1 ? (quiet ? 'Quiet right now' : 'Hearing you') : 'Listening…';
+    }
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+/* ---------- Navigation ---------- */
+function go(id, { flow = false, from = 0, focus = true } = {}) {
+  if (id === 'home' && S.mode === 'ask') id = 'home-ask';
+  if (!SCREENS[id]) id = 'home';
+  clear(); S.pos = 0; S.id = id; S.flow = flow; try { const u = new URLSearchParams(location.hash.slice(1)); u.set('screen', id); history.replaceState(null, '', '#' + u.toString().replace(/=(&|$)/g, '$1')); } catch {} const [label, fn, mode, after] = SCREENS[id]; if (mode) S.mode = mode;
+  app.innerHTML = fn(); $('#toast').textContent = '';
+  const rec = id.startsWith('recording'), dk = rec || GROUPS[1][1].includes(id) || ['notify-offer','upload-failed','mic-denied','ask-none','ask-failed','ask-hearing','ask-searching'].includes(id), topOn = rec || ['answer','ask-none','ask-failed','ask-hearing','ask-searching','signin','pending'].includes(id);
+  device.className = `device ${dk ? 'on-' + S.mode : ''} ${topOn ? 'full top-' + S.mode : ''}`;
+  if (id === 'signin' || id === 'pending') device.className = `device full top-save ${id === 'signin' ? 'on-save' : ''}`;
+  if (id === 'history-answer' || id === 'history-delete') device.className = 'device full top-ask';
+  if (id === 'lock') device.className = 'device full lit';
+  document.querySelectorAll('#nav button').forEach(b => b.dataset.id === id ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'));
+  if (rec) app.querySelectorAll('.pane').forEach(e => e.inert = true);
+  paint();
+  if (focus) { const t = $(rec ? '.rec h1' : 'h1[tabindex]', app); t && t.focus({ preventScroll:true }); }
+  if (rec) startRec(flow ? 0 : 23);
+  if (after) after();
+  const since = app.querySelectorAll('[data-since]'); if (since.length) { let n = flow ? 0 : +since[0].dataset.since; const put = () => since.forEach(e => e.textContent = n + ' s'); put(); timers.push(setInterval(() => { n++; put(); }, 1000)); }
+  if (!flow) return;
+  const auto = { uploading:['home-busy',2200,'Uploaded. You can put the phone away.'], 'home-busy':['home',5000,'Your recording is ready to review.'], transcribing:['review',5000,'Ready to review.'], writing:['result',4000,'2 notes created.'], 'ask-hearing':['ask-searching',4000,'Searching your notes.'], 'ask-searching':['answer',3500,'Answer ready.'] }[id];
+  if (id === 'ask-searching' && !answerFor(S.q)) { auto[0] = 'ask-none'; auto[2] = 'Nothing found in your vault.'; }
+  if (auto) later(() => { if (id === 'home-busy' || id === 'transcribing') S.top = 'review'; go(auto[0], { flow:true, focus:!id.startsWith('home') }); say(auto[2]); }, auto[1]);
+  if (id === 'uploading') { let p = 0; const b = $('.meter'); timers.push(setInterval(() => { p = Math.min(100, p + 7); if (b) { b.firstChild.style.width = p + '%'; b.setAttribute('aria-valuenow', p); } }, 140)); }
+  if (id === 'answer') { const e = answerFor(S.q); remember({ id:'new-' + S.q, k:'q', at:'2026-12-25T18:45', lang:e.lang, t:S.q, a:e.a, src:e.src }); stream(); }
+  if (id === 'ask-none') remember({ id:'new-' + S.q, k:'q', at:'2026-12-25T18:45', t:S.q, none:true });
+  if (id === 'result') remember({ id:'terraza', k:'r', at:'2026-12-25T18:42', len:'0:48', t:'Riego por goteo en la terraza', tx:S.text, made:NOTES.map(n => n.t) });
+  if (id === 'home-busy' && !S.offered) S.offered = true;
+}
+function stream() {
+  const a = $('#ans'), s = $('#srcs'); s.hidden = true; if (still.matches) { s.hidden = false; return; }
+  const words = []; const walk = n => [...n.childNodes].forEach(c => { if (c.nodeType === 3 && !c.parentElement.closest('.cite')) { const f = document.createDocumentFragment(); c.textContent.split(/(?<= )/).forEach(w => { const e = document.createElement('span'); e.textContent = w; e.style.visibility = 'hidden'; words.push(e); f.append(e); }); c.replaceWith(f); } else if (c.nodeType === 1) { if (c.classList.contains('cite')) { c.style.visibility = 'hidden'; words.push(c); } else walk(c); } });
+  walk(a); let i = 0; timers.push(setInterval(() => { if (i < words.length) words[i++].style.visibility = ''; else s.hidden = false; }, 55));
+}
+function confirmBox(title, body, yes, no, onYes, onNo, tone = 'danger') {
+  const prev = document.activeElement, v = document.createElement('div'); v.className = 'veil';
+  v.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dt" aria-describedby="dd"><h2 class="t2" id="dt">${title}</h2><p id="dd">${body}</p><button class="btn ${tone}" data-y>${yes}</button><button class="btn" data-n>${no}</button></div>`;
+  const shell = app.firstElementChild; shell.inert = true; app.append(v); $('[data-n]', v).focus();
+  const close = ok => { v.remove(); shell.inert = false; if (ok) onYes(); else { prev && prev.focus && prev.focus(); onNo && onNo(); } };
+  v.addEventListener('click', e => { e.stopPropagation(); if (e.target.closest('[data-y]')) close(true); else if (e.target.closest('[data-n]') || e.target === v) close(false); });
+  v.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); close(false); } });
+}
+const F = { flow:true };
+const ACT = {
+  record: () => go(S.mode === 'ask' ? 'recording-ask' : 'recording', F),
+  stop: () => { if (!recState || performance.now() < recState.armed) return; if (S.mode === 'ask') { S.q = QUESTION; go('ask-hearing', F); } else { S.text = TRANSCRIPT; S.audioGone = false; go('uploading', F); } },
+  cancel: () => { const s = recState; if (!s) return; s.paused = true; const at = performance.now();
+    confirmBox(`Discard ${fmt(s.el || 0)}?`, 'Recording is paused. If you discard it, it can’t be recovered.', 'Discard', 'Keep recording', () => go('home'), () => { s.t0 += performance.now() - at; s.paused = false; }); },
+  upload: () => go('uploading', F),
+  discard: () => confirmBox('Discard this recording?', 'The audio and its text are deleted. This can’t be undone.', 'Discard', 'Keep it', () => { S.top = 'none'; S.text = TRANSCRIPT; go('home'); toast('Recording discarded'); }),
+  retry: () => { S.retried = true; go(S.id, { focus:false }); const t = $('h1[tabindex]', app); t && t.focus(); say('Trying again.'); },
+  create: () => { S.top = 'writing'; S.res = 'terraza'; S.audioGone = true; go('writing', F); },
+  finish: () => { S.top = 'done'; go('home'); },
+  undo: () => { S.audioGone = true; const past = S.hist.find(e => e.id === S.res); if (past) past.made = []; if (S.res === 'terraza') S.top = 'review'; go('undone'); },
+  toask: () => { S.q = $('#tx').value.trim() || QUESTION; go('ask-searching', F); },
+  play: e => { const cv = $('.player canvas'), t = $('#ptime'), on = e.getAttribute('aria-label') === 'Play recording';
+    e.innerHTML = ic(on ? 'pause' : 'play', 22); e.setAttribute('aria-label', on ? 'Pause recording' : 'Play recording'); clearInterval(S.pt); if (!on) return;
+    S.pos = S.pos >= 48 ? 0 : S.pos || 0; const put = () => { t.textContent = fmt(S.pos); draw(cv, cv.bars, { rh:40, upto:S.pos / 48 * cv.bars.length }); if (S.pos >= 48) { clearInterval(S.pt); e.innerHTML = ic('play', 22); e.setAttribute('aria-label', 'Play recording'); } S.pos += .25; };
+    put(); S.pt = setInterval(put, 250); timers.push(S.pt); },
+  obsidian: () => toast('The real app opens this note in Obsidian'),
+  check: () => toast('Still waiting for approval'),
+  novault: () => go('settings-novault'),
+  askagain: () => { S.typed = ''; go('home-ask'); },
+  editq: () => { S.typed = S.q; go('home-ask'); $('#q').focus(); },
+  again: () => { S.q = S.hist.find(e => e.id === S.entry).t; S.mode = 'ask'; go('ask-searching', F); },
+  clearfind: () => { S.find = ''; $('#find').value = ''; $('#hlist').innerHTML = historyRows(); $('#find').focus(); },
+  older: () => { S.older = 'loading'; const L = $('#hlist'), n = L.querySelectorAll('.hrow').length; const cur = $('.hrow[aria-current]', L)?.dataset.entry; HL = $('.shell.at-home') ? 1 : 2; L.innerHTML = historyRows(cur); later(() => { S.older = ''; S.pages++; HL = $('.shell.at-home') ? 1 : 2; L.innerHTML = historyRows(cur); const next = L.querySelectorAll('.hrow')[n]; next && next.focus(); say('Older entries loaded.'); }, 1400); },
+  delentry: () => { const e = S.hist.find(x => x.id === S.entry); if (!e) return; confirmBox(e.k === 'q' ? 'Delete this question?' : 'Delete this recording?', `${e.k === 'q' ? 'The question and its answer are' : 'Its text is'} deleted from the app. This can’t be undone. Your notes in Obsidian are not touched.`, 'Delete', 'Keep it', () => { S.hist = S.hist.filter(x => x !== e); go('history'); toast('Deleted from your history'); }); },
+  delall: () => { const n = S.hist.length; confirmBox('Delete all history?', `${entries(n)} will be deleted now: questions, answers and recording texts. This can’t be undone. Your notes in Obsidian are not touched.`, `Delete ${entries(n)}`, 'Keep my history', () => { S.hist = []; go('settings-history', { focus:false }); $('#keep').focus(); toast('History deleted'); }); },
+  noton: () => { const back = S.id; confirmBox('“secondBrain” Would Like to Send You Notifications', 'The phone asks this itself. The mockup only imitates it.', 'Allow', 'Don’t Allow', () => setNotify('on', back), () => setNotify('blocked', back), 'ink'); },
+  notoff: () => setNotify('off', S.id), notcheck: () => setNotify('on', S.id),
+  notlater: () => { S.offer = false; $('.offer').closest('.group').remove(); const t = $('h1[tabindex]', app); t && t.focus(); toast('You can turn it on later in Settings'); },
+  opennote: () => { S.mode = 'save'; S.text = TRANSCRIPT; S.audioGone = false; go('review'); },
+  reask: () => go('ask-searching', F)
+};
+app.addEventListener('click', e => {
+  const b = e.target.closest('[data-entry],[data-res],[data-go],[data-act],[data-folder],[data-person]'); if (!b || b.tagName === 'FORM') return;
+  if (b.tagName === 'A') e.preventDefault();
+  if (b.dataset.res) { S.res = b.dataset.res; return go('result'); }
+  if (b.dataset.go) { S.back = b.dataset.go === 'settings-history' ? 'history' : ''; if (b.dataset.go === 'history' && S.id.startsWith('history-')) { go('history'); if (S.hy) $('.list .main').scrollTop = S.hy; return; } if (b.dataset.go === 'history') { S.find = ''; S.pages = 1; S.hy = 0; } return go(b.dataset.go, { flow:['transcribing','writing'].includes(b.dataset.go) && S.flow }); }
+  if (b.dataset.act) return ACT[b.dataset.act](b);
+  if (b.dataset.entry) { S.hy = $('.list .main')?.scrollTop || 0; S.entry = b.dataset.entry; const wide = $('.shell.duo > .detail', app)?.offsetWidth; go(S.hist.find(e => e.id === S.entry).k === 'q' ? 'history-answer' : 'history-recording'); if (wide) $('.list .main').scrollTop = S.hy; return; }
+  if (b.dataset.folder) { const f = b.dataset.folder, on = !S.blocked.has(f); on ? S.blocked.add(f) : S.blocked.delete(f); $('#folders').innerHTML = FOLDERS.map(folder).join(''); $('#bcount').textContent = bcount(); $(`[data-folder="${f}"]`).focus(); say(`${f} is ${on ? 'blocked' : 'readable again'}.`); return; }
+  const p = S.people.find(x => x.e === b.dataset.person), to = b.dataset.to;
+  const set = () => { p.s = to; p.d = (to === 'allowed' ? 'Allowed' : 'Blocked') + ' just now'; const y = $('.main').scrollTop; go('admin'); $('.main').scrollTop = y; toast(`${p.n} is now ${to}`); };
+  if (to === 'blocked') confirmBox(`Block ${p.n}?`, 'They won’t be able to record or ask. You can allow them again later.', 'Block', 'Cancel', set); else confirmBox(`Allow ${p.n}?`, 'They can record and ask with their own vault. They never see yours.', 'Allow', 'Cancel', set, null, 'ink');
+});
+function setNotify(v, back) {
+  S.notify = v; S.offer = false; const msg = { on:'You’ll get a message when a transcript is ready', off:'Notifications are off', blocked:'Notifications are blocked. Settings shows how to allow them.' }[v];
+  if ($('#notify')) { $('#notify').closest('.set').outerHTML = notifySet(); const b = $('#notify button'); b && b.focus(); }
+  else { const o = $('.offer'); o && o.closest('.group').remove(); const t = $('h1[tabindex]', app); t && t.focus(); }
+  toast(msg);
+}
+function keepFor(el) {
+  const m = el.value, old = tooOld(m), was = String(S.keep), set = () => { S.keep = +m; S.hist = S.hist.filter(e => !old.includes(e)); const k = $('#keep'); k.focus(); toast(old.length ? `${entries(old.length)} deleted` : `History is now kept ${+m ? 'for ' + PERIODS[m] : 'forever'}`); };
+  if (!old.length) return set();
+  confirmBox(`Keep history for ${PERIODS[m]}?`, `${entries(old.length)} older than that will be deleted now. This can’t be undone. Your notes in Obsidian are not touched.`, `Delete ${entries(old.length)}`, `Keep ${was === '0' ? 'it forever' : PERIODS[was]}`, set, () => { $('#keep').value = was; $('#keep').focus(); });
+}
+const submitQ = () => { const v = $('#q').value.trim(); if (!v) { $('#q').focus(); return; } S.q = v; S.typed = ''; go('ask-searching', F); };
+app.addEventListener('submit', e => { e.preventDefault(); submitQ(); });
+app.addEventListener('keydown', e => { if (e.target.id === 'q' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); submitQ(); } });
+app.addEventListener('input', e => { if (e.target.id === 'tx') S.text = e.target.value; if (e.target.id === 'q') S.typed = e.target.value;
+  if (e.target.id === 'find') { S.find = e.target.value; S.pages = 1; S.older = ''; HL = $('.shell.at-home') || !$('.shell.duo') ? 1 : 2; $('#hlist').innerHTML = historyRows($('.shell.at-detail') ? S.entry : ''); clearTimeout(S.ft); S.ft = setTimeout(() => say(`${entries(found().length)} found`), 500); } });
+app.addEventListener('change', e => { if (e.target.id === 'keep') return keepFor(e.target); if (e.target.name !== 'mode') return; S.mode = e.target.value; const m = S.mode, nv = S.id.includes('novault');
+  if (nv) { const on = e.target.value; $('.dock').outerHTML = dock({ show:S.id === 'home-novault', off:true }); device.className = `device on-${on}`; } else go(m === 'ask' ? 'home-ask' : 'home', { focus:false });
+  const r = $(`.dock input[value="${m}"]`); r && r.focus(); say(m === 'ask' ? 'Ask. Nothing is added to your vault.' : 'Save. Your voice becomes a note.'); });
+
+/* ---------- Mockup chrome ---------- */
+const root = document.documentElement, narrow = matchMedia('(max-width:760px)');
+const hash = new URLSearchParams(location.hash.slice(1));
+let filled = hash.has('fill');
+function chrome() {
+  root.dataset.theme = S.theme; $('meta[name=theme-color]').content = S.theme === 'dark' ? '#0e1318' : '#f1f4f7'; document.body.dataset.view = S.view; const solo = narrow.matches || filled;
+  document.body.classList.toggle('solo', solo); document.body.classList.toggle('bare', hash.has('bare'));
+  $('#opts').innerHTML = [['view','phone','Phone'],['view','desktop','Desktop'],['theme','light','Light'],['theme','dark','Dark']].map(([k, v, l]) => `<button data-k="${k}" data-v="${v}" aria-pressed="${S[k] === v}">${l}</button>`).join('');
+}
+$('#opts').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const { k, v } = b.dataset; S[k] = v; chrome(); $(`#opts [data-v="${v}"]`).focus(); go(S.id, { focus:false }); });
+$('#full').onclick = () => { filled = !filled; closeP(); chrome(); go(S.id, { focus:false }); $('#full').textContent = filled ? 'Show in a frame' : 'Fill the window'; };
+const MENU = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>', SHUT = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+const closeP = () => { document.body.classList.remove('open'); $('#pill').innerHTML = MENU + '<span>Mockup screens</span>'; $('#pill').setAttribute('aria-expanded', 'false'); };
+$('#pill').onclick = () => { const o = document.body.classList.toggle('open'); $('#pill').innerHTML = o ? SHUT + '<span>Close</span>' : MENU + '<span>Mockup screens</span>'; $('#pill').setAttribute('aria-expanded', o); };
+$('#nav').innerHTML = GROUPS.map(([t, ids]) => `<h2>${t}</h2><ul>${ids.map(i => `<li><button data-id="${i}">${SCREENS[i][0]}</button></li>`).join('')}</ul>`).join('');
+$('#nav').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.back = ''; S.hist = HISTORY(); S.find = ''; S.pages = 1; S.older = ''; S.keep = 6; S.entry = 'boiler'; S.notify = 'off'; S.offer = false; S.offered = false; S.hy = 0; S.top = null; S.retried = false; S.res = 'terraza'; S.audioGone = false; S.text = TRANSCRIPT; S.q = b.dataset.id === 'ask-none' ? 'When does my passport expire?' : QUESTION; closeP(); go(b.dataset.id, { focus:false }); });
+narrow.addEventListener('change', chrome);
+S.theme = hash.get('theme') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+S.view = hash.get('view') || 'phone';
+S.hist = HISTORY(); chrome(); go(hash.get('screen') || 'home', { focus:false });
+window.__mock = { go, reset:id => $(`#nav [data-id="${id}"]`).click(), ids:Object.keys(SCREENS) };
+})();
+</script>
+</body>
+</html>

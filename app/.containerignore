@@ -1,0 +1,12 @@
+node_modules
+build
+.svelte-kit
+.env
+.env.*
+.prod
+!.env.example
+**/*.spec.ts
+src/lib/server/auth/fake-oidc.ts
+src/lib/server/db/test-db.ts
+src/lib/server/db/tcp-proxy.ts
+scripts

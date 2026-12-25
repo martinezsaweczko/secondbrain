@@ -1,0 +1,35 @@
+# secondBrain
+
+Personal web app: tap a big button, record voice, transcribe it with Whisper, then Claude with skills turns the transcript into notes in the user's Obsidian vault.
+
+Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin panel and the app shell; recording, notes and Ask are not built yet. Read `docs/design.md` before designing or building anything.
+
+## Fixed requirements (from the user)
+
+- Svelte web app with Google sign-in, like the sibling repos. It should feel like a native app on iPhone.
+- One user today, possibly more later. An admin panel lets the admin allow or block each person, like `newspaper`.
+- No vault folders are blocked now. The app needs a setting to block folders later.
+- Use pnpm, never npm. The version is pinned in `app/package.json`; keep it at 12.10 or later, because earlier 12.x versions have a critical security flaw.
+- Everything runs in containers and is deployed to the user's own Kubernetes cluster. Nothing may depend on a desktop app or a host install.
+- Cluster nodes are Intel N150 (amd64) with no GPU. Whisper runs on CPU.
+- Images are published to GitHub (GHCR). Recordings are stored on CephFS in the cluster.
+- An API gateway with a public load balancer already exists. Do not design a new ingress.
+- The Obsidian vault already exists and syncs with the paid Obsidian Sync service.
+- Two main features: **save** (voice becomes notes) and **ask** (answer questions from what is already in the vault, summarising if needed).
+- The user speaks English and Spanish only.
+
+## Interface work
+
+- `design/DESIGN.md` is the source of truth for the look; `design/mockup.html` shows every screen.
+- Use the same skills as `newspaper`, in `/home/david/Externo/newspaper/.claude/skills/`: `design-taste-frontend` (follow its `references/app-screens.md`) and `web-design-guidelines`.
+
+## Git and releases
+
+- Private repository: `martinezsaweczko/secondbrain`, branch `main`. Conventional commit messages (`feat:`, `fix:`, `docs:`).
+- A `vX.Y.Z` tag on `main` publishes the images to GHCR and creates the release (`.github/workflows/pipeline.yml`). Flux deploys from `/home/david/Externo/k8s-homelab-gitops`.
+
+## Safety rules
+
+- Never write to the real vault in tests. Use a throwaway folder. The only exception is reading: the `sync` container may download the real vault (`David Notes`) in `pull-only` mode. Do not change `SYNC_MODE` without the user's explicit approval.
+- Never mount or edit `/home/david/Documents/David Notes`; the desktop app syncs it.
+- Never commit credentials. They go in Kubernetes Secrets.

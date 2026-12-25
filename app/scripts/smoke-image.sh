@@ -1,0 +1,246 @@
+#!/usr/bin/env bash
+# Smoke-test a built image against MySQL 8.4 and the fake provider:
+#   scripts/smoke-image.sh localhost/secondbrain-app
+# Uses host networking so the app reaches the provider on 127.0.0.1. Removes what it starts.
+# The database starts as a previous install left it (migration 0000 and one admin), and the app
+# gets a user with the production privileges and no others.
+set -euo pipefail
+
+IMAGE=${1:?usage: scripts/smoke-image.sh <image>}
+ENGINE=${ENGINE:-podman}
+APP_PORT=${SMOKE_APP_PORT:-3400}
+DB_PORT=${SMOKE_DB_PORT:-3410}
+NAME="${SMOKE_PREFIX:-secondbrain-smoke}-app-$$"
+DB_NAME="${SMOKE_PREFIX:-secondbrain-smoke}-db-$$"
+BASE="http://localhost:$APP_PORT"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(mktemp -d)
+FAKE_PID=
+
+cleanup() {
+	status=$?
+	if [ "$status" -ne 0 ]; then
+		echo "--- smoke test failed (exit $status); app logs:"
+		"$ENGINE" logs "$NAME" 2>&1 || true
+	fi
+	"$ENGINE" unpause "$DB_NAME" >/dev/null 2>&1 || true
+	"$ENGINE" rm -f -v "$NAME" "$NAME-https" "$DB_NAME" >/dev/null 2>&1 || true
+	[ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null || true
+	rm -rf "$WORK"
+	exit "$status"
+}
+trap cleanup EXIT
+
+fail() {
+	echo "FAIL: $*" >&2
+	exit 1
+}
+ok() { echo "ok: $*"; }
+
+node "$ROOT/scripts/fake-oidc-server.ts" >"$WORK/fake" &
+FAKE_PID=$!
+for _ in $(seq 50); do [ -s "$WORK/fake" ] && break; sleep 0.1; done
+ISSUER=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).issuer)' "$WORK/fake")
+CONTROL=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).control)' "$WORK/fake")
+
+"$ENGINE" run -d --name "$DB_NAME" --tmpfs /var/lib/mysql -p "127.0.0.1:$DB_PORT:3306" \
+	-e MYSQL_ROOT_PASSWORD=smoke-only -e MYSQL_DATABASE=secondbrain \
+	docker.io/library/mysql:8.4 >/dev/null
+
+mysql_as() { # user password, SQL on stdin
+	"$ENGINE" exec -i -e MYSQL_PWD="$2" "$DB_NAME" mysql -h127.0.0.1 -u"$1" -N secondbrain
+}
+for _ in $(seq 90); do
+	echo 'SELECT 1' | mysql_as root smoke-only >/dev/null 2>&1 && break
+	sleep 1
+done
+mysql_as root smoke-only <<'SQL'
+CREATE USER 'app'@'%' IDENTIFIED BY 'smoke-app';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES
+	ON secondbrain.* TO 'app'@'%';
+SQL
+
+# a database that has only migration 0000, and its admin
+{
+	sed 's/--> statement-breakpoint//' "$ROOT"/drizzle/0000_*.sql
+	cat <<SQL
+;
+CREATE TABLE __drizzle_migrations (id serial primary key, hash text not null, created_at bigint);
+INSERT INTO __drizzle_migrations (hash, created_at)
+	VALUES ('$(sha256sum "$ROOT"/drizzle/0000_*.sql | cut -d' ' -f1)', 1798222204816);
+INSERT INTO users (email, google_sub, name, status, role, created_at, approved_at)
+	VALUES ('boss@example.com', 'boss@example.com', 'boss', 'approved', 'admin',
+	'2026-12-01 10:00:00', '2026-12-01 10:00:00');
+SQL
+} | mysql_as app smoke-app
+admin_row() {
+	echo 'SELECT id, email, google_sub, name, picture_url, status, role, created_at, approved_at,
+		approved_by, blocked_at, last_login_at FROM users WHERE id = 1' | mysql_as app smoke-app
+}
+BEFORE=$(admin_row)
+
+DB_URL="mysql://app:smoke-app@127.0.0.1:$DB_PORT/secondbrain?allowPublicKeyRetrieval=true"
+start_app() { # name port public-origin [more run options]
+	"$ENGINE" run -d --name "$1" --network host \
+		-e HOST=127.0.0.1 -e PORT="$2" -e PUBLIC_ORIGIN="$3" \
+		-e SESSION_SECRET=smoke-only-secret-0123456789abcdefgh \
+		-e DATABASE_URL="$DB_URL" \
+		-e GOOGLE_CLIENT_ID=local-test -e GOOGLE_CLIENT_SECRET=local-test-secret \
+		-e GOOGLE_ISSUER="$ISSUER" -e ADMIN_EMAILS=boss@example.com \
+		"${@:4}" "$IMAGE" >/dev/null
+}
+start_app "$NAME" "$APP_PORT" "$BASE"
+
+# status and redirect target of a request: "303 http://localhost:3400/login"
+hit() { curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code} %{redirect_url}' "$@"; }
+expect() {
+	local want=$1 label=$2
+	shift 2
+	local got
+	got=$(hit "$@")
+	[ "${got% }" = "$want" ] || fail "$label: wanted '$want', got '${got% }'"
+	ok "$label -> $want"
+}
+header() { grep -qi "^$1: .*$2" "$WORK/headers" || fail "header $1 ($2) missing"; }
+secure_headers() {
+	header content-security-policy "frame-ancestors 'none'"
+	header x-content-type-options nosniff
+	header x-frame-options DENY
+	header referrer-policy same-origin
+}
+
+for _ in $(seq 60); do curl -sf "$BASE/healthz" >/dev/null && break; sleep 1; done
+expect 200 'GET /healthz' "$BASE/healthz"
+for _ in $(seq 60); do
+	[ "$(hit "$BASE/readyz")" = '200 ' ] && break
+	sleep 1
+done
+expect 200 'GET /readyz' "$BASE/readyz"
+[ "$(admin_row)" = "$BEFORE" ] || fail "the admin row changed in the upgrade: $(admin_row)"
+ok 'upgraded from 0000 with the restricted user; the admin row is unchanged'
+[ "$(echo 'SELECT COUNT(*) FROM __drizzle_migrations' | mysql_as app smoke-app)" = 5 ] ||
+	fail 'not every migration is recorded'
+ok 'all 5 migrations recorded'
+expect 200 'GET /login' "$BASE/login"
+csp=$(grep -i '^content-security-policy:' "$WORK/headers" | cut -d: -f2- | tr -d '\r')
+script=$(echo "$csp" | tr ';' '\n' | sed 's/^ *//' | grep '^script-src')
+echo "$script" | grep -Eqx "script-src 'self'( 'nonce-[^']+')?" || fail "script-src is: $script"
+ok "script-src is exactly 'self' and a nonce"
+secure_headers
+header cache-control no-store
+grep -qi '^strict-transport-security' "$WORK/headers" && fail 'HSTS on an http origin'
+grep -q 'Sign in with Google' "$WORK/body" || fail 'no Google button'
+
+expect "303 $BASE/login" 'signed out GET /' "$BASE/"
+secure_headers
+expect 401 'signed out POST /' -X POST -H "Origin: $BASE" "$BASE/"
+secure_headers
+expect 403 'cross-site form post (refused by SvelteKit)' -X POST -H 'Origin: https://evil.example' \
+	--data a=1 "$BASE/logout"
+secure_headers
+expect 403 'JSON post without Origin' -X POST -H 'Content-Type: application/json' \
+	--data '{}' "$BASE/logout"
+secure_headers
+expect 200 'static font' "$BASE/fonts/familjen-grotesk-700.woff2"
+secure_headers
+expect 200 'manifest' "$BASE/manifest.webmanifest"
+expect "303 $BASE/login?next=%2Fnope" 'unknown path' "$BASE/nope"
+
+sign_in() { # email jar
+	curl -sf "$CONTROL?email=$1" >/dev/null
+	curl -s -o /dev/null -L -c "$2" -b "$2" "$BASE/auth/google"
+	grep -q sb_session "$2" || fail "no session cookie for $1"
+	ok "signed in $1"
+}
+BOSS="$WORK/boss"
+READER="$WORK/reader"
+sign_in boss@example.com "$BOSS"
+# columns: domain, subdomains, path, Secure, expiry, name, value
+grep __Host-sb_session "$BOSS" | awk '{exit !($3 == "/" && $4 == "TRUE")}' ||
+	fail 'session cookie is not __Host-, path / and Secure'
+grep -q '^#HttpOnly_localhost.*__Host-sb_session' "$BOSS" || fail 'session cookie is not HttpOnly'
+ok 'session cookie is __Host-, Secure, HttpOnly'
+
+sign_in reader@example.com "$READER"
+expect "303 $BASE/pending" 'reader waits' -b "$READER" "$BASE/"
+expect 200 'waiting notice' -b "$READER" "$BASE/pending"
+grep -q 'Waiting for approval' "$WORK/body" || fail 'no waiting notice'
+
+expect 200 'admin opens People' -b "$BOSS" "$BASE/admin/people"
+grep -q 'reader@example.com' "$WORK/body" || fail 'reader is not listed'
+ID=$(grep -o 'confirm=allow&amp;id=[0-9]*' "$WORK/body" | head -1 | grep -o '[0-9]*$')
+expect 200 'confirmation without JavaScript' -b "$BOSS" "$BASE/admin/people?confirm=allow&id=$ID"
+grep -q 'Allow reader?' "$WORK/body" || fail 'no naming confirmation'
+
+decide() { # decision
+	expect "303 $BASE/admin/people?done=$2&person=$ID" "admin: $1" -b "$BOSS" -X POST \
+		-H "Origin: $BASE" -H 'Accept: text/html' --data "decision=$1&id=$ID" "$BASE/admin/people"
+}
+decide allow allowed
+expect 200 'reader is in' -b "$READER" "$BASE/"
+expect 403 'reader cannot open People' -b "$READER" "$BASE/admin/people"
+expect 403 'reader cannot post to People' -b "$READER" -X POST -H "Origin: $BASE" \
+	--data "decision=block&id=1" "$BASE/admin/people"
+
+decide block blocked
+expect "303 $BASE/login" 'the blocked session is cut off' -b "$READER" "$BASE/"
+sign_in reader@example.com "$READER"
+expect "303 $BASE/blocked" 'signing in again shows the block' -b "$READER" "$BASE/"
+
+LAPTOP="$WORK/laptop"
+sign_in boss@example.com "$LAPTOP"
+cp "$BOSS" "$WORK/copy"
+expect "303 $BASE/login" 'sign out' -b "$BOSS" -c "$BOSS" -X POST \
+	-H "Origin: $BASE" --data '' "$BASE/logout"
+grep -q sb_session "$BOSS" && fail 'the cookie was not cleared'
+expect "303 $BASE/login" 'a copy of the signed-out cookie is dead' -b "$WORK/copy" "$BASE/"
+expect 200 'the other device stays signed in' -b "$LAPTOP" "$BASE/"
+
+sign_in boss@example.com "$BOSS"
+cp "$BOSS" "$WORK/copy"
+expect "303 $BASE/login" 'sign out everywhere' -b "$BOSS" -c "$BOSS" -X POST \
+	-H "Origin: $BASE" --data '' "$BASE/logout/all"
+expect "303 $BASE/login" 'the copied cookie is dead' -b "$WORK/copy" "$BASE/"
+expect "303 $BASE/login" 'the other device is signed out too' -b "$LAPTOP" "$BASE/"
+
+sign_in boss@example.com "$BOSS"
+"$ENGINE" pause "$DB_NAME" >/dev/null
+sleep 6 # past the 5 s cache
+expect 503 'database stalled: signed in' -m 20 -b "$BOSS" "$BASE/"
+grep -q 'reach its database' "$WORK/body" || fail 'no clear error page'
+expect 503 'database stalled: readyz' -m 5 "$BASE/readyz"
+[ "$(cat "$WORK/body")" = unavailable ] || fail 'readyz says more than it should'
+expect 200 'database stalled: health check' -m 5 "$BASE/healthz"
+"$ENGINE" unpause "$DB_NAME" >/dev/null
+for _ in $(seq 30); do
+	[ "$(hit -m 20 -b "$BOSS" "$BASE/")" = '200 ' ] && break
+	sleep 1
+done
+expect 200 'database back: recovered without a restart' -b "$BOSS" "$BASE/"
+expect 200 'database back: readyz' "$BASE/readyz"
+
+"$ENGINE" stop "$DB_NAME" >/dev/null
+sleep 6
+expect 503 'database down: signed in' -m 20 -b "$BOSS" "$BASE/"
+secure_headers
+expect 503 'database down: readyz' -m 5 "$BASE/readyz"
+expect 200 'database down: health check' "$BASE/healthz"
+
+# HSTS however the origin is written
+start_app "$NAME-https" "$((APP_PORT + 1))" 'HTTPS://Brain.Example.com/' -e GOOGLE_ISSUER=
+for _ in $(seq 30); do curl -sf "http://127.0.0.1:$((APP_PORT + 1))/healthz" >/dev/null && break; sleep 1; done
+hit "http://127.0.0.1:$((APP_PORT + 1))/fonts/familjen-grotesk-700.woff2" >/dev/null
+header strict-transport-security max-age
+ok 'HSTS for an https origin written in capitals'
+
+[ "$("$ENGINE" exec "$NAME" id -u)" != 0 ] || fail 'the app runs as root'
+ok 'runs as a non-root user'
+found=$("$ENGINE" exec "$NAME" sh -c \
+	'find /app -path /app/node_modules -prune -o -type f -print | grep -Ei "fake|spec|test-db" || true
+	 grep -rlE "startFakeOidc|fake-access-token" /app/build /app/server || true')
+[ -z "$found" ] || fail "test code in the image: $found"
+ok 'no test code in the image'
+"$ENGINE" logs "$NAME" 2>&1 | grep -E '@example\.com|sb_session|local-test-secret' &&
+	fail 'an email, cookie or secret was logged'
+ok 'no emails, cookies or secrets in the log'
+echo 'smoke test passed'

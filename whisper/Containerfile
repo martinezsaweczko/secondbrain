@@ -1,0 +1,23 @@
+# Speech-to-text service. Kubernetes uses its own probes on /healthz, so no HEALTHCHECK here.
+FROM docker.io/library/python:3.13-slim
+
+WORKDIR /app
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Models are downloaded on first start into /models: mount a volume there.
+RUN useradd --uid 10001 --no-create-home whisper \
+	&& mkdir -p /models \
+	&& chown whisper:whisper /models
+ENV HF_HOME=/models \
+	HF_HUB_DISABLE_TELEMETRY=1 \
+	ORT_DISABLE_TELEMETRY=1 \
+	PYTHONUNBUFFERED=1 \
+	PYTHONDONTWRITEBYTECODE=1
+
+COPY server.py bench.py ./
+
+USER 10001
+VOLUME ["/models"]
+EXPOSE 8000
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

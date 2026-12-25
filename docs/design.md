@@ -1,0 +1,179 @@
+# secondBrain design
+
+Last updated: 2026-12-25. Items marked **(proposed)** are Claude's suggestions that the user has not confirmed.
+
+## Ask flow
+
+Required by the user: ask about anything already in the vault and get an answer, summarised if needed. The details below are **(proposed)**.
+
+1. The user switches the main screen from Save to Ask, then speaks or types a question.
+2. Whisper transcribes a spoken question. It goes straight to Claude, without the review step.
+3. Claude searches the vault copy, reads the relevant notes and streams an answer in the language of the question.
+4. The answer lists the notes it used, with links that open them in Obsidian. If the vault has no answer, it says so instead of guessing.
+
+- Ask has read-only tools: it cannot write to the vault or browse the web.
+- Start with text search over the Markdown files. Search in both English and Spanish, because the question and the note may be in different languages. Add a semantic (embedding) index only if text search misses too much.
+- Ask is interactive, so it must not wait behind Save jobs or the queue's polling interval. The worker exposes an internal endpoint that `web` calls and streams from.
+- The blocked-folders setting applies to Ask as well.
+
+## History and notifications
+
+Decided by the user on 2026-12-25:
+
+- The app keeps past questions and answers. The user chooses how long; the default is 6 months.
+- The phone gets a notification when a transcript is ready to check.
+- Deleting a recording from History also removes Undo for its notes. The confirmation says so. The notes stay in Obsidian.
+- Recordings waiting for review are never deleted automatically.
+
+**(proposed)** details:
+
+- Choices: 1 month, 3 months, 6 months, 1 year, forever. A daily job deletes what is older. Shortening the period asks for confirmation, because it deletes at once. Single entries and the whole history can also be deleted by hand.
+- The same period applies to transcripts and the list of past recordings. It never touches notes in Obsidian.
+- Notifications use Web Push, which on iPhone only works once the app is on the home screen. The text says only that a transcript is ready, never what it contains, because it can appear on a locked screen.
+- The app always opens in Save. Undo is available until a created note has been edited in Obsidian.
+
+## Users and admin panel
+
+Required by the user: an admin panel with a button to allow or block each person, like `newspaper`. The details below are **(proposed)**.
+
+- Reuse `newspaper`'s model: `ADMIN_EMAILS` makes the owner an approved admin. Everyone else starts as `pending` and can do nothing until approved. The admin can block them later.
+- Approval only grants use of the app. It never grants access to another person's vault.
+- Every recording, transcript, job and setting belongs to a user, and every query filters by that user. Build this in from the start.
+- Each user connects their own vault. Without one, Save and Ask are unavailable. Only the owner's vault is supported at first.
+- Later, each vault gets its own vault pod, volume and Obsidian login, so vaults stay isolated.
+
+## iPhone (proposed)
+
+1. Build the web app as an installable PWA: home-screen icon, full screen, no browser bars.
+2. Add an Apple Shortcut that records audio and uploads it with a personal, revocable token, so recording can start without opening the app.
+3. Consider a native wrapper (Capacitor) only if recording with the screen locked or widgets become essential.
+
+## Save flow
+
+1. **Record:** one screen with a big button, a timer and recent recordings. Audio stays on the phone until the upload succeeds.
+2. **Transcribe:** Whisper turns the audio into text. The user can correct it before sending it on.
+3. **Write notes:** Claude uses the vault's skills plus a new `voice-to-notes` skill to choose a template, tags and links.
+4. **Review:** the app shows which notes were created, with undo.
+
+Job states: `uploaded -> transcribing -> review -> approved -> writing -> done / failed`
+
+The queue is a MySQL table. Transcription runs in a `transcriber` process: the app's own image with a different start command, because it does not need the vault. The vault pod's worker only takes `approved` jobs. Until the worker exists, approved transcripts wait in `approved`.
+
+## Containers (proposed)
+
+```
+Phone --HTTPS--> API gateway --> web (Svelte) --> MySQL (transcripts + jobs)
+                                                    ^
+                                                    | picks up jobs
+                              +---------------------+----------+
+             whisper <--------| vault pod (always exactly 1)   |
+                              |  worker: Claude + skills       |--> Claude API
+                              |  sync: Obsidian Headless       |--> Obsidian Sync
+                              |  shared volume: vault copy     |
+                              +--------------------------------+
+```
+
+| Part | Image | Storage |
+|---|---|---|
+| web | Ours, based on `newspaper`'s Containerfile | Recordings volume (CephFS) |
+| whisper | `faster-whisper` server | Volume for the model |
+| worker | Ours: Node + Claude agent | Shared vault volume + recordings volume (CephFS) |
+| sync | Ours: Node + Obsidian Headless | Vault volume + login data |
+| MySQL | The user's existing server, `mysql.martinez-saweczko.es` | Already managed by the user |
+
+- The vault pod has one replica and uses the `Recreate` strategy, so two copies never edit the vault at once.
+- Recordings are stored as files on CephFS (user decision, 2026-12-25), on a `ReadWriteMany` volume that `web` writes and the worker reads. MySQL keeps only the path and the job. File names are random IDs under a folder per user.
+- Each recording is deleted once its transcript is approved (user decision, 2026-12-25). Discarding a transcript deletes its recording too **(proposed)**.
+- **(proposed)** The Whisper model and the vault copy can also live on CephFS. The vault still has exactly one pod writing to it. For MySQL's own data, prefer Ceph block storage (RBD) if the cluster offers it.
+- Production database: `secondbrain` on the existing MySQL 8.4 server, user `secondbrain` with only `SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES` on that database. No TLS for now (user decision, 2026-12-25), so `DATABASE_URL` needs `?allowPublicKeyRetrieval=true` and the traffic must stay on the private network. To add TLS later: `ALTER USER ... REQUIRE SSL` and an `ssl` option in `DATABASE_URL`.
+- Deployment: Flux, from `/home/david/Externo/k8s-homelab-gitops` (user, 2026-12-25). Copy `cluster/apps/homelab/mentorium-studio/` (public host, private image, SOPS secrets). Points to watch:
+  - The public gateway needs a certificate, its entry in `gateway-public.yaml`, and an HTTP redirect.
+  - Envoy ends requests after 15 s by default, so set `timeouts.request` for uploads and answers. Add a request limit per visitor.
+  - `apps` uses `wait: true`, so a pod that never becomes ready holds up updates to every app.
+  - `.sops.yaml` and `cluster/.sops.yaml` have different recipients. Check which one the cluster uses before encrypting.
+  - No backups were found in the repo.
+- Only `web` is reachable from outside the cluster, at `https://secondbrain.martinez-saweczko.es` (user decision, 2026-12-25), through the existing API gateway.
+- GitHub Actions builds amd64 images and pushes them to GHCR, as `newspaper` does (confirmed by the user, 2026-12-25). If the images are private, the cluster needs an image pull secret.
+
+## Vault sync
+
+Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian-headless` 0.0.14. The container is built in `sync/`; `entrypoint.sh` sets and confirms `SYNC_MODE` (default `pull-only`) before every sync. Run with the user's login on 2026-12-25 in `pull-only` mode; the login survived into a new container.
+
+- The user has Sync Standard, which has room for only this vault, so tests use the real vault (`David Notes`) in `pull-only` mode. This is the one exception to the throwaway-vault rule.
+- The `sync` container runs `ob sync --continuous` and keeps a normal folder of Markdown files on the vault volume. The worker reads and writes that folder.
+- One-time setup by the user: `ob login`, then `ob sync-setup --vault <name> --path <folder> --device-name secondBrain`. It asks for the encryption password if the vault is end-to-end encrypted.
+- State lives in `$XDG_CONFIG_HOME/obsidian-headless` and must be on a persistent volume. The package also reads a login token from `OBSIDIAN_AUTH_TOKEN`, which belongs in a Kubernetes Secret.
+- **Hidden folders do not sync.** The vault's `.claude/skills/` never reaches the server, so the skills must come another way. **(proposed)** Ship them in the worker image. The vault's root `CLAUDE.md` and `templates/` do sync and still apply. A `.git` folder in the server's copy stays on the server.
+- Conflicting edits are merged or saved as a "(Conflicted copy ...)" file. Creating only new notes in `inbox/` avoids almost all of them.
+- Useful modes: `pull-only` and `mirror-remote`. **(proposed)** Start with `pull-only`, which can never change the real vault, then switch to `bidirectional`.
+- Do not run it on a computer that also syncs the same vault with the desktop app.
+- It is an open beta with version 0.0.x and no open-source licence, so pin the version. Install it from npm when building, and keep any image that contains it private.
+
+## Claude and skills (proposed)
+
+- The worker uses the Claude Agent SDK, not the plain Messages API. Skills on the plain API run in Anthropic's own container, which cannot reach the vault copy. The SDK runs in our container and reads `CLAUDE.md` and skills from disk.
+- Working folder: the vault copy, so the vault's `CLAUDE.md` and `templates/` apply and later changes to them arrive through Sync.
+- Skills shipped in the image: the vault's `obsidian-markdown`, plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
+- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The first version only creates files in `inbox/`, so it links from the new note and suggests the rest.
+- Tools: read and search the vault, create files in `inbox/`. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
+- Limit turns and cost for each run (`maxTurns`, `maxBudgetUsd`). Start with Sonnet 5.6.
+- Set the SDK's `skills` option to `obsidian-markdown` and `voice-to-notes`. The SDK still listed its built-in skills at start-up in the trial, so the worker's hook must also refuse any other skill.
+- Passwords are removed from notes, but by then Claude has already read the transcript. The review step is the place to remove them.
+- First trial on 2026-12-25 with three invented transcripts in a throwaway vault: correct notes, 12 to 16 s and $0.04 to $0.07 each. The user's real transcripts and a larger vault are not measured yet.
+- Notes go to `inbox/` until the user trusts the results, in the language spoken (user decisions, 2026-12-25).
+- Authentication: `ANTHROPIC_API_KEY`. Docs: https://code.claude.com/docs/en/agent-sdk/skills
+
+## Whisper on CPU
+
+Built in `whisper/`; see `whisper/README.md` for usage and results. The model is `large-v3-turbo` with int8 quantisation: it was the only one tested that kept both languages in a mixed recording. It needs about 2.1 GB of memory. Still to do: run the benchmark on an N150 node with the user's own voice. Limit the pod's CPU so it does not starve other workloads. The service follows OpenAI's transcription API, so a hosted provider can replace it.
+
+## Safeguards (proposed)
+
+- The first version only creates notes in `inbox/` and never edits existing notes.
+- Blocked folders are a setting for each vault, empty by default (user decision, 2026-12-25). The tools enforce it for both Save and Ask, not only the prompt. Anything the agent reads goes to the AI provider.
+- Take a Git snapshot of the server's vault copy before each run. Undo depends on this.
+
+## Code to reuse (sibling folders in `/home/david/Externo`)
+
+Details, and what to change when copying: `docs/reuse-guide.md`.
+
+- `newspaper`: SvelteKit 3, Svelte 5, Tailwind 4, Google sign-in, Containerfile, CI, and its admin approval system.
+- `mentorium-AI/app/src/lib/server/landing/queue.ts`: database-backed job queue with retries.
+- `mentorium-AI/app/src/lib/server/ai/anthropic.ts`: Claude API client.
+- No audio recording or transcription code was found in the existing repos.
+
+## Vault facts
+
+- Location on the user's computer: `/home/david/Documents/David Notes`. It is not a Git repo.
+- Its `CLAUDE.md` defines note conventions, `templates/` holds templates and `.claude/skills/` holds skills.
+- The `obsidian-cli` skill controls the desktop app, so it probably will not work in a container.
+
+## Risks and open questions
+
+1. Does Obsidian Headless stay logged in inside a container after restarts? See "Vault sync". Test this early.
+2. Is Whisper fast enough on an N150? This matters most for spoken questions, where the user is waiting.
+3. Does `large-v3-turbo` do as well with the user's own voice and vocabulary as with the public samples?
+
+Resolved on 2026-12-25: the vault uses the paid Obsidian Sync service; the languages are English and Spanish; no folders are blocked for now.
+
+## Build order
+
+1. Containerised test with `podman compose`: recording -> Whisper -> Claude -> note in a throwaway vault.
+2. Obsidian Headless login and sync test, also with a throwaway vault.
+3. Ask test: questions in both languages against the throwaway vault, checking the answers and their sources.
+4. Web app (PWA): sign-in, admin panel, recording, transcript review, Save and Ask modes, blocked-folders setting.
+5. Kubernetes manifests and CI.
+6. Linking to and updating existing notes.
+
+## How the work is split between agents
+
+Agreed with the user on 2026-12-25. The main session coordinates: it plans, decides, briefs the agents and checks their work.
+
+| Role | Model |
+|---|---|
+| Reader: finds and summarises code in sibling repos | Haiku |
+| Designer: screens | Opus |
+| Builder: writes code from a clear plan | Sonnet |
+| Tester: never the agent that wrote the code | Sonnet; Opus for sign-in, admin and vault privacy |
+
+Small tasks stay with the coordinator. Run at most three agents at once, and never two on the same files.

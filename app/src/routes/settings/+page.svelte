@@ -1,0 +1,47 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import BackBar from '#lib/components/BackBar.svelte';
+	import PageHead from '#lib/components/PageHead.svelte';
+	import Shell from '#lib/components/Shell.svelte';
+	import { strings } from '#lib/strings.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+	const t = strings.settings;
+</script>
+
+<PageHead title={t.title} />
+
+<Shell>
+	{#snippet header()}<BackBar to="/" label={strings.nav.home} />{/snippet}
+	<h1 class="t1" tabindex="-1">{t.title}</h1>
+
+	{#if data.waiting !== null}
+		<section class="set">
+			<div>
+				<h2 class="t2">{t.people}</h2>
+				<p class="small soft help">{t.peopleHelp}</p>
+			</div>
+			<div class="body">
+				<p class="mb-3">{t.waiting(data.waiting)}</p>
+				<a class="btn sm" href={resolve('/admin/people')}>{t.managePeople}</a>
+			</div>
+		</section>
+	{/if}
+
+	<section class="set">
+		<div><h2 class="t2">{t.account}</h2></div>
+		<div class="body">
+			<p class="mb-3 break-words">{data.email}</p>
+			<form method="POST" action={resolve('/logout')}>
+				<button type="submit" class="btn sm">{t.signOut}</button>
+			</form>
+			<form method="POST" action={resolve('/logout/all')} class="mt-4">
+				<button type="submit" class="btn sm danger" aria-describedby="everywhere-help">
+					{t.signOutEverywhere}
+				</button>
+				<p class="small soft mt-1.5" id="everywhere-help">{t.signOutEverywhereHelp}</p>
+			</form>
+		</div>
+	</section>
+</Shell>

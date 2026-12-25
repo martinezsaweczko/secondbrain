@@ -1,0 +1,19 @@
+# Personal recordings and secrets never go into Git
+/samples/
+*.m4a
+*.mp3
+*.wav
+*.webm
+*.flac
+.env
+.secret
+.prod
+.env.*
+!.env.example
+
+node_modules/
+__pycache__/
+build/
+.svelte-kit/
+.taste-skill/
+coverage/

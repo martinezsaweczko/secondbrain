@@ -1,0 +1,151 @@
+name: CI/CD
+
+# Pull requests: tests.
+# Pushes to main: tests, then every image is built and checked, but not published.
+# Version tags (vX.Y.Z) on main: the same, then the images go to GHCR with that version and a
+# GitHub Release is created. Flux deploys from there.
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: pipeline-${{ github.ref }}
+  # never stop a release halfway
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    # The tests create and drop their own databases. Port and password match compose.yaml.
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: local-dev-only-root
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -plocal-dev-only-root --silent"
+          --health-interval 5s --health-timeout 5s --health-retries 30 --health-start-period 20s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: app/.nvmrc
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Migrations match the schema
+        env:
+          DATABASE_URL: mysql://root:local-dev-only-root@127.0.0.1:3308/unused
+        run: |
+          pnpm db:generate
+          if [ -n "$(git status --porcelain -- drizzle)" ]; then
+            git status --porcelain -- drizzle
+            echo "::error::schema.ts changed without a migration: run pnpm db:generate and commit app/drizzle"
+            exit 1
+          fi
+      - run: pnpm lint
+      - run: pnpm check
+      - run: pnpm test
+      - name: No known vulnerabilities in production dependencies
+        run: pnpm audit --prod
+
+  image:
+    if: github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { name: secondbrain, folder: app }
+          - { name: secondbrain-whisper, folder: whisper }
+          - { name: secondbrain-sync, folder: sync }
+    env:
+      LOCAL: localhost/${{ matrix.name }}:ci
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}
+      FOLDER: ${{ matrix.folder }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The version tag is on main
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      # --format docker keeps the HEALTHCHECK, which OCI images drop
+      - name: Build
+        run: |
+          podman build --format docker \
+            --label org.opencontainers.image.source="https://github.com/${GITHUB_REPOSITORY}" \
+            --label org.opencontainers.image.revision="${GITHUB_SHA}" \
+            -t "$LOCAL" "$FOLDER"
+
+      # the smoke test runs the fake Google provider on the runner
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: matrix.folder == 'app'
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: matrix.folder == 'app'
+        with:
+          node-version-file: app/.nvmrc
+      - name: Smoke test the app
+        if: matrix.folder == 'app'
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          scripts/smoke-image.sh "$LOCAL"
+      - name: Check Whisper's libraries load
+        if: matrix.folder == 'whisper'
+        run: podman run --rm --network none "$LOCAL" python -c "import faster_whisper, fastapi, uvicorn, av; print('ok')"
+      - name: Check sync refuses to run before it is set up
+        if: matrix.folder == 'sync'
+        run: |
+          status=0
+          podman run --rm --network none "$LOCAL" || status=$?
+          [ "$status" -eq 3 ]
+
+      - name: Publish
+        if: github.ref_type == 'tag'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          echo "$TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for tag in "$version" "${version%.*}" latest; do
+            podman push --format docker "$LOCAL" "$IMAGE:$tag"
+          done
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

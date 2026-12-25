@@ -1,0 +1,84 @@
+# Local development. The same images are deployed to Kubernetes.
+# The passwords below are for this machine only; never use them anywhere else.
+name: secondbrain
+
+services:
+  whisper:
+    build:
+      context: ./whisper
+      dockerfile: Containerfile
+    image: localhost/secondbrain-whisper
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
+      WHISPER_THREADS: ${WHISPER_THREADS:-4}
+      WHISPER_LANGUAGES: en,es
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - whisper-models:/models
+
+  mysql:
+    image: docker.io/library/mysql:8.4
+    container_name: secondbrain-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: local-dev-only-root
+      MYSQL_DATABASE: secondbrain
+      MYSQL_USER: secondbrain
+      MYSQL_PASSWORD: local-dev-only
+    ports:
+      - "127.0.0.1:3308:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # over TCP: the server used during first-time setup listens on the socket only
+      test: ["CMD-SHELL", 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  app:
+    build:
+      context: ./app
+      dockerfile: Containerfile
+    image: localhost/secondbrain-app
+    container_name: secondbrain-app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    # sign-in settings and secrets; see app/.env.example
+    env_file:
+      - path: ./app/.env
+        required: false
+    environment:
+      DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
+      PUBLIC_ORIGIN: http://localhost:3000
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  # A copy of the Obsidian vault. Only starts when asked for: podman compose --profile vault up sync
+  # Never mount a folder that the desktop app also syncs.
+  sync:
+    profiles: ["vault"]
+    build:
+      context: ./sync
+      dockerfile: Containerfile
+    image: localhost/secondbrain-sync
+    container_name: secondbrain-sync
+    environment:
+      SYNC_VAULT: David Notes
+      SYNC_DEVICE: secondBrain (test)
+      SYNC_MODE: ${SYNC_MODE:-pull-only} # only download: the real vault cannot be changed
+    volumes:
+      - vault:/vault
+      - sync-state:/state
+
+volumes:
+  whisper-models:
+    name: secondbrain-whisper-models
+  mysql-data:
+    name: secondbrain-mysql-data
+  vault:
+    name: secondbrain-vault
+  sync-state:
+    name: secondbrain-sync-state
