@@ -1,13 +1,8 @@
-<script lang="ts" module>
-	/** Edits not saved yet, so that looking at the list does not lose them. */
-	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read once, when a screen opens
-	const drafts = new Map<string, string>();
-</script>
-
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
+	import { draftOf, dropDraft, keepDraft } from '#lib/client/drafts.ts';
 	import { duration } from '#lib/recording.ts';
 	import type { Detail } from '#lib/server/recordings/view.ts';
 	import { strings } from '#lib/strings.ts';
@@ -26,7 +21,7 @@
 	const href = $derived(resolve('/(save)/r/[id]', { id: open.id }));
 	const audio = $derived(resolve('/api/recordings/[id]/audio', { id: open.id }));
 
-	let text = $state(untrack(() => drafts.get(open.id) ?? open.transcript));
+	let text = $state(untrack(() => draftOf(open.id) ?? open.transcript));
 	let problem = $state('');
 	let sending = $state(false);
 	let confirming = $state(false);
@@ -44,7 +39,7 @@
 			if (result.type === 'error') problem = strings.review.offline;
 			else if (result.type === 'failure') problem = String(result.data?.message ?? '');
 			else {
-				drafts.delete(id);
+				dropDraft(id);
 				await update();
 			}
 		};
@@ -116,7 +111,7 @@
 			autocomplete="off"
 			lang={open.language}
 			bind:value={text}
-			oninput={() => drafts.set(open.id, text)}></textarea>
+			oninput={() => keepDraft(open.id, text, open.transcript)}></textarea>
 	</div>
 	<form class="bar" id="save" method="POST" action="{href}?/save" use:enhance={send}>
 		<p class="small soft" id="consequence">

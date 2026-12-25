@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { users } from '../db/schema.ts';
 import { createTestDb, type TestDb } from '../db/test-db.ts';
 import { findUserByEmail, findUserById, parseAdminEmails, signInGoogleUser } from './accounts.ts';
@@ -13,6 +13,7 @@ import {
 import {
 	acceptedIssuers,
 	createOidcClient,
+	MAX_EXCHANGES,
 	OidcError,
 	pkceChallenge,
 	type OidcClient
@@ -193,6 +194,31 @@ describe('Google OIDC flow against a fake provider', () => {
 			picture: 'javascript:alert(1)'
 		});
 		expect(id).toEqual({ sub: 's', email: 'bo@x.org', name: 'bo@x.org', picture: null });
+	});
+
+	it('runs only so many code exchanges at once and refuses the rest at once', async () => {
+		await client.authorizationUrl({ state: 's', nonce: 'n', verifier: 'v' }); // discovery done
+		const answers: ((res: Response) => void)[] = [];
+		const fetching = vi
+			.spyOn(globalThis, 'fetch')
+			.mockImplementation(() => new Promise((answer) => answers.push(answer)));
+		try {
+			const running = Array.from({ length: MAX_EXCHANGES }, () =>
+				client.exchangeCode('junk', 'v').catch((err: OidcError) => err.reason)
+			);
+			await expect.poll(() => answers.length).toBe(MAX_EXCHANGES);
+			await expect(client.exchangeCode('junk', 'v')).rejects.toMatchObject({ reason: 'busy' });
+			expect(answers).toHaveLength(MAX_EXCHANGES);
+
+			for (const answer of answers) answer(new Response('{}', { status: 400 }));
+			expect(await Promise.all(running)).toEqual(Array(MAX_EXCHANGES).fill('token'));
+			const next = client.exchangeCode('junk', 'v').catch((err: OidcError) => err.reason);
+			await expect.poll(() => answers.length).toBe(MAX_EXCHANGES + 1);
+			answers.at(-1)!(Response.json({ id_token: 'x' }));
+			expect(await next).toBe('x');
+		} finally {
+			fetching.mockRestore();
+		}
 	});
 
 	it('fails with a config error when the issuer is unreachable', async () => {

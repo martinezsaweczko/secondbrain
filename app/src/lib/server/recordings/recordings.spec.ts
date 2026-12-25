@@ -3,13 +3,13 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_PENDING, MAX_TRANSCRIPT } from '../../recording.ts';
 import { recordings, users } from '../db/schema.ts';
 import { createTestDb, type TestDb } from '../db/test-db.ts';
@@ -119,6 +119,28 @@ describe('upload', () => {
 		expect(await t.db.select().from(recordings)).toHaveLength(1);
 		expect(await files(ana)).toHaveLength(1);
 		expect(await hasAudio(ids[0])).toBe(true);
+	});
+
+	it('takes uploads of eight people at once, each sent twice', async () => {
+		await t.db.insert(users).values(
+			Array.from({ length: 8 }, (_, i) => ({
+				email: `p${i}@example.com`,
+				googleSub: `p${i}`,
+				status: 'approved' as const,
+				createdAt: new Date()
+			}))
+		);
+		const people = (await t.db.select().from(users)).filter((u) => ![ana, bea].includes(u.id));
+		for (let round = 0; round < 5; round++) {
+			await t.db.delete(recordings);
+			const sent = people.flatMap((u) => {
+				const clientId = randomUUID();
+				return [upload(u.id, clientId), upload(u.id, clientId)];
+			});
+			const failed = (await Promise.allSettled(sent)).filter((r) => r.status === 'rejected');
+			expect(failed).toEqual([]);
+			expect(await t.db.select().from(recordings)).toHaveLength(8);
+		}
 	});
 
 	it('keeps two people who send the same id apart', async () => {
@@ -403,6 +425,29 @@ describe('transcriber', () => {
 		expect(await healthy('http://127.0.0.1:9')).toBe(false);
 	});
 
+	it('waits before asking a busy Whisper again, however much is queued', async () => {
+		const stop = new AbortController();
+		await upload(ana);
+		await upload(ana);
+		await upload(bea);
+		whisper.reply = { status: 503 };
+		const working = work(options({ signal: stop.signal, idleMs: 30_000 }));
+		await expect.poll(() => whisper.requests.length, { timeout: 10_000 }).toBe(1);
+		await new Promise((done) => setTimeout(done, 500));
+		stop.abort();
+		await working;
+		expect(whisper.requests).toHaveLength(1);
+	});
+
+	it('passes on to another person when one job is turned away', async () => {
+		const first = await upload(ana);
+		await upload(ana);
+		const other = await upload(bea);
+		whisper.reply = { status: 503 };
+		expect(await once_()).toMatchObject({ id: first, attempts: 0 });
+		expect((await queue.claim(t.db))!.id).toBe(other);
+	});
+
 	it('gives the job back when told to stop', async () => {
 		const stop = new AbortController();
 		const id = await upload(ana);
@@ -612,6 +657,9 @@ describe('no audio is left behind', () => {
 			await expect(send(ana, randomUUID(), body(WEBM), db)).rejects.toThrow('connection lost');
 			const [left] = await files(ana);
 			expect(left).toMatch(/\.webm$/);
+			// as much claimed audio as unclaimed, so the database is evidently the right one
+			const other = await upload(bea);
+			await age((await row(other)).audioFile!, 25);
 
 			await queue.cleanUp(t.db, dir);
 			expect(await files(ana)).toEqual([left]); // young: its row could still be on its way
@@ -647,8 +695,76 @@ describe('no audio is left behind', () => {
 
 		await queue.cleanUp(t.db, dir);
 		expect((await files(ana)).sort()).toEqual(before.filter((name) => name !== orphan));
+		expect(await trashed(ana)).toEqual([orphan]);
 		expect(await hasAudio(used)).toBe(true);
 		expect(await hasAudio(earlier)).toBe(true);
+	});
+
+	const trashed = async (userId: number) =>
+		readdir(path.join(dir, '.trash', String(userId))).catch(() => []);
+	const stray = async (hours: number) => {
+		const name = `${ana}/${randomUUID()}.webm`;
+		await mkdir(path.join(dir, String(ana)), { recursive: true });
+		await writeFile(path.join(dir, name), 'x');
+		await age(name, hours);
+		return name;
+	};
+	const claimed = async () => {
+		const id = await upload(bea);
+		await age((await row(id)).audioFile!, 25);
+		return id;
+	};
+
+	it('deletes from the trash 7 days after the move, however old the file was', async () => {
+		await claimed();
+		const name = await stray(24 * 365);
+		await queue.cleanUp(t.db, dir);
+		await queue.cleanUp(t.db, dir);
+		expect(existsSync(path.join(dir, '.trash', name))).toBe(true);
+		await age(`.trash/${name}`, 24 * 7 - 1);
+		await queue.cleanUp(t.db, dir);
+		expect(existsSync(path.join(dir, '.trash', name))).toBe(true);
+		await age(`.trash/${name}`, 24 * 7 + 1);
+		await queue.cleanUp(t.db, dir);
+		expect(existsSync(path.join(dir, '.trash', name))).toBe(false);
+		expect(existsSync(path.join(dir, name))).toBe(false);
+	});
+
+	it('puts a file back when its recording turns up, even after 7 days', async () => {
+		const id = await upload(ana);
+		const { audioFile } = await row(id);
+		await claimed();
+		await age(audioFile!, 25);
+		await t.db.update(recordings).set({ audioFile: null }).where(eq(recordings.id, id));
+		await queue.cleanUp(t.db, dir);
+		expect(await files(ana)).toEqual([]);
+		await age(`.trash/${audioFile}`, 24 * 8);
+		await t.db.update(recordings).set({ audioFile }).where(eq(recordings.id, id));
+		await queue.cleanUp(t.db, dir);
+		expect(await hasAudio(id)).toBe(true);
+		expect(await trashed(ana)).toEqual([]);
+	});
+
+	it.each([1, 3])('moves nothing when the database knows none of %i old files', async (n) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+		const names = [];
+		for (let i = 0; i < n; i++) names.push(await stray(24 * 30));
+		await queue.cleanUp(t.db, dir);
+		for (const name of names) expect(existsSync(path.join(dir, name))).toBe(true);
+		expect(await trashed(ana)).toEqual([]);
+		expect(warn.mock.calls.join()).toContain(`${n} of ${n}`);
+		expect(warn.mock.calls.join()).not.toContain(names[0].slice(-41));
+		warn.mockRestore();
+	});
+
+	it('moves nothing when most old files are unclaimed', async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => {});
+		await claimed();
+		await stray(25);
+		await stray(25);
+		await queue.cleanUp(t.db, dir);
+		expect(await files(ana)).toHaveLength(2);
+		vi.restoreAllMocks();
 	});
 
 	it('counts a file’s age from when it got its name', async () => {

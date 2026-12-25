@@ -85,8 +85,9 @@ export async function store(db: Db, dir: string, userId: number, upload: Upload)
 			const [twin] = await tx
 				.select({ id: recordings.id })
 				.from(recordings)
-				.where(and(eq(recordings.userId, userId), eq(recordings.clientId, upload.clientId)))
-				.for('update');
+				.where(and(eq(recordings.userId, userId), eq(recordings.clientId, upload.clientId)));
+			// no lock here: the one on the user row queues the copies, and locking a missing row
+			// locks the gap, which deadlocks different people uploading at once
 			if (twin) return twin.id;
 			const [{ waiting }] = await tx
 				.select({ waiting: count() })

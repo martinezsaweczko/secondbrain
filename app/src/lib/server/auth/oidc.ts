@@ -13,6 +13,7 @@ export type OidcFailure =
 	| 'state' // missing/expired/tampered flow cookie or state mismatch
 	| 'denied' // the provider returned an error (e.g. the user cancelled)
 	| 'token' // the code exchange failed
+	| 'busy' // too many code exchanges at once
 	| 'id_token' // signature, iss, aud or exp invalid
 	| 'nonce'
 	| 'unverified' // email_verified is not true
@@ -55,6 +56,15 @@ export interface IdClaims extends JWTPayload {
 	azp?: string;
 }
 
+/**
+ * Code exchanges running at once. Anyone can make the app call the provider with a made-up code,
+ * so this bounds those calls; above it the answer is an immediate "try again", never a queue.
+ * A flood can therefore make a real sign-in fail while it lasts, but each slot is free again as
+ * soon as the provider answers, nothing is counted against anyone and nobody stays locked out.
+ * Signed-in devices are not affected. The limit per address belongs to the gateway.
+ */
+export const MAX_EXCHANGES = 8;
+
 /** Visible ASCII only: what an email address must be before it is compared. */
 export const PLAIN_ADDRESS = /^[\x21-\x7e]+$/;
 
@@ -77,6 +87,7 @@ export function createOidcClient(config: OidcClientConfig) {
 	const timeoutMs = config.timeoutMs ?? 10_000;
 	let discovery: Promise<Discovery> | null = null;
 	let jwks: ReturnType<typeof createRemoteJWKSet> | null = null;
+	let exchanging = 0;
 
 	const discover = (): Promise<Discovery> => {
 		discovery ??= (async () => {
@@ -122,7 +133,10 @@ export function createOidcClient(config: OidcClientConfig) {
 		/** Exchange the authorization code for an ID token (the raw JWT). */
 		async exchangeCode(code: string, verifier: string): Promise<string> {
 			const meta = await discover();
+			if (exchanging >= MAX_EXCHANGES) throw new OidcError('busy', 'too many sign-ins at once');
+			exchanging++;
 			let res: Response;
+			let body: { id_token?: unknown };
 			try {
 				res = await fetch(meta.token_endpoint, {
 					method: 'POST',
@@ -140,11 +154,13 @@ export function createOidcClient(config: OidcClientConfig) {
 					}),
 					signal: AbortSignal.timeout(timeoutMs)
 				});
+				body = res.ok ? ((await res.json().catch(() => ({}))) as typeof body) : {};
 			} catch (err) {
 				throw new OidcError('token', `token endpoint unreachable: ${(err as Error).name}`);
+			} finally {
+				exchanging--;
 			}
 			if (!res.ok) throw new OidcError('token', `token endpoint returned ${res.status}`);
-			const body = (await res.json().catch(() => ({}))) as { id_token?: unknown };
 			if (typeof body.id_token !== 'string') throw new OidcError('token', 'no id_token');
 			return body.id_token;
 		},

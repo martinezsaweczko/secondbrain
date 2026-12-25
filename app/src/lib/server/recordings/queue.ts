@@ -15,7 +15,7 @@ export const MAX_ATTEMPTS = 3;
 export const LEASE_SECONDS = 90;
 /**
  * A file waits only seconds for its row. A whole day leaves time to notice a wrong or restored
- * database before audio it does not know is deleted.
+ * database before audio it does not know is moved to the trash.
  */
 export const ORPHAN_AGE_MS = 24 * 3600_000;
 export const retryDelaySeconds = (attempts: number) => (attempts <= 1 ? 30 : 120);
