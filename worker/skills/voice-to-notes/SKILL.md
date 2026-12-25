@@ -11,7 +11,7 @@ The vault's `CLAUDE.md` and `templates/` set the conventions. Where they conflic
 
 ## Steps
 
-1. **Split by topic.** One note per subject that would be looked up separately. Most recordings make one note. A passing remark belongs in the note it came up in, not in its own.
+1. **Split by topic.** One note per subject that would be looked up separately. Most recordings make one note. A passing remark belongs in the note it came up in, not in its own. At most 10 notes per recording: if there are more topics, group related ones and leave none out.
 2. **Search the vault** for the projects, people and topics mentioned, in English and in Spanish. The transcriber misspells names: if a mentioned name closely matches an existing note and the context fits, use the note's spelling.
 3. **Choose a template** from `templates/`: project, person or research. If none fits, as for most ideas, reminders and lists, write a plain note: frontmatter, a title, the content and the Related section. Never create or change a daily note.
 4. **Write each note** in `inbox/`. If the file name exists, choose a more specific one.
@@ -34,7 +34,8 @@ The vault's `CLAUDE.md` and `templates/` set the conventions. Where they conflic
 - File name: English, lowercase with hyphens, specific, without a date. `kitchen-floor-options.md`, not `idea.md`.
 - Title (`#`): in the language of the note.
 - Frontmatter: the template's properties, plus `date`, `source: voice` and `tags`. Always include the tag `inbox`, then the type (`project`, `idea`, `person`, `research`) if one applies, and at most two `topic/...` tags. Reuse tags that exist in the vault. Tags are in English.
-- End with `## 🔗 Related`, listing links to notes that exist and truly relate. Check that each target exists. If there are none, write "None yet." in the note's language. Never leave an empty link.
+- Link with the note's file name, and add the readable name if it differs: `[[nuria-ferrandiz|Nuria Ferrandiz]]`. An alias or title alone makes a dead link. In frontmatter, put links in quotes: `"[[kitchen-renovation]]"`.
+- End with `## 🔗 Related`, listing `[[wikilinks]]` to notes that exist and truly relate. Check that each target exists. If there are none, write "None yet." in the note's language. Never leave an empty link.
 
 ## Passwords and secrets
 
