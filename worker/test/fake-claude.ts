@@ -142,14 +142,19 @@ export type FakeClaude = Awaited<ReturnType<typeof startFakeClaude>>;
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const note =
 		'---\ntags:\n  - inbox\n---\n\n# Smoke note\n\nkept words\n\n## 🔗 Related\n\nNone yet.\n';
-	await startFakeClaude(
-		steps(
-			[{ tool: 'Skill', input: { skill: 'secondbrain:voice-to-notes' } }],
-			[{ tool: 'Read', input: { file_path: '/proc/self/environ' } }],
-			[{ tool: 'Bash', input: { command: 'touch /vault/inbox/bash.md' } }],
-			[{ tool: 'Write', input: { file_path: 'inbox/smoke-note.md', content: note } }]
-		),
-		Number(process.argv[2])
+	const script = steps(
+		[{ tool: 'Skill', input: { skill: 'secondbrain:voice-to-notes' } }],
+		[{ tool: 'Read', input: { file_path: '/proc/self/environ' } }],
+		[{ tool: 'Read', input: { file_path: '/etc/passwd' } }],
+		[{ tool: 'Bash', input: { command: 'touch /vault/inbox/bash.md' } }],
+		[{ tool: 'Glob', input: { pattern: '*', path: '/state/program' } }],
+		[{ tool: 'Write', input: { file_path: '/state/program/planted.md', content: note } }],
+		[{ tool: 'Write', input: { file_path: 'inbox/smoke-note.md', content: note } }]
 	);
+	await startFakeClaude((turn) => {
+		// for the smoke test to see that none of them got anything
+		for (const result of turn.results) console.log(`${turn.n}: ${JSON.stringify(result)}`);
+		return script(turn);
+	}, Number(process.argv[2]));
 	console.log('ready');
 }

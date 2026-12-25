@@ -77,7 +77,7 @@ Phone --HTTPS--> API gateway --> web (Svelte) --> MySQL (transcripts + jobs)
 |---|---|---|
 | web | Ours, based on `newspaper`'s Containerfile | Recordings volume (CephFS) |
 | whisper | `faster-whisper` server | Volume for the model |
-| worker | Ours: Node + Claude agent | Shared vault volume. The text comes from MySQL, so no recordings volume |
+| worker | Ours: Node + Claude agent | Shared vault volume, and its own `/state` volume for Claude Code (1 GB). The text comes from MySQL, so no recordings volume |
 | sync | Ours: Node + Obsidian Headless | Vault volume + login data |
 | MySQL | The user's existing server, `mysql.martinez-saweczko.es` | Already managed by the user |
 
@@ -109,6 +109,7 @@ Built in `worker/`; see `worker/README.md`.
 - `VAULT_NAME` (web) turns on "Open in Obsidian". Set it only once sync is two-way.
 - Cost, duration and tokens of each run are in `note_runs`. MySQL also keeps the text of each created note.
 - **`pull-only` sync does not send new notes to Obsidian.** They stay in the server's copy. Reaching the real vault needs `bidirectional`, which is the user's decision.
+- Claude Code and the Agent SDK have no open-source licence, so the public image does not contain them. The worker installs the locked version into `/state/program` on first start and is not ready until then. It needs npm (`registry.npmjs.org`) for that. `/state` is not shared with `sync`, whose `/state` holds the Obsidian login.
 - The worker must run as user 10001, like `sync`, with one replica.
 
 ## Vault sync

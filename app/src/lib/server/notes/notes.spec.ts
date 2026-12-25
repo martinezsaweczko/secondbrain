@@ -220,7 +220,7 @@ describe('what is shown', () => {
 
 	it('reads title, tags, links and text from the note', () => {
 		const note = parseNote(
-			'---\ndate: 2026-12-25\ntags:\n  - inbox\n  - "topic/home"\nstatus: x\n---\n\n# Suelo: junta\n\nVer [[projects/kitchen|la cocina]] y **[[nuria#Tel]]**.\n\n### Pasos\n\n- [ ] llamar\n- medir\n\n## 🔗 Related\n\n- [[nuria]]\n- [[terrace plants]]\n',
+			'---\ndate: 2026-12-25\ntags:\n  - inbox\n  - "topic/home"\nstatus: x\n---\n\n# Suelo: junta\n\nVer [[projects/kitchen|la cocina]] y **[[nuria#Tel]]**.\n\n### Pasos\n\n- [ ] llamar\n- medir\n\n## 🔗 Related\n\n- [[nuria]]\n- [[Kitchen]]\n- [[terrace plants]]\n',
 			'floor.md'
 		);
 		expect(note).toEqual({

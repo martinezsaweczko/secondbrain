@@ -107,6 +107,7 @@ services:
     security_opt: ["no-new-privileges"]
     volumes:
       - test-vault:/vault
+      - worker-state:/state # Claude Code, installed on first start
 
   # Fills the throwaway vault, once, and never replaces what is there.
   test-vault:
@@ -144,6 +145,8 @@ volumes:
     name: secondbrain-recordings
   test-vault:
     name: secondbrain-test-vault
+  worker-state:
+    name: secondbrain-worker-state
   vault:
     name: secondbrain-vault
   sync-state:

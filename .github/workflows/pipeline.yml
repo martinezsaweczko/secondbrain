@@ -138,7 +138,10 @@ jobs:
           podman run --rm "$LOCAL" || status=$?
           [ "$status" -eq 3 ]
 
-      - name: Smoke test the worker, without a network or an API key
+      - name: The worker image contains no Claude Code
+        if: matrix.folder == 'worker'
+        run: worker/scripts/check-licences.sh "$LOCAL"
+      - name: Smoke test the worker, without an API key
         if: matrix.folder == 'worker'
         run: worker/scripts/smoke-image.sh "$LOCAL"
 

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Smoke-test a built worker image, from the project folder:
 #   worker/scripts/smoke-image.sh localhost/secondbrain-worker
-# Everything shares one network namespace that has no network at all, so it needs no API key and
-# cannot spend anything: a stand-in for the Claude API runs from the same image. The vault is a
+# First the worker installs Claude Code over the network, as on its first start. Everything after
+# that shares one network namespace that has no network at all, so it needs no API key and cannot
+# spend anything: a stand-in for the Claude API runs from the same image. The vault is a
 # throwaway volume filled from worker/seed. Removes what it starts.
 set -euo pipefail
 
@@ -10,7 +11,7 @@ IMAGE=${1:?usage: worker/scripts/smoke-image.sh <image>}
 ENGINE=${ENGINE:-podman}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 P="${SMOKE_PREFIX:-secondbrain-smoke}-notes-$$"
-DB="$P-db" WORKER="$P-worker" CLAUDE="$P-claude" VAULT="$P-vault"
+DB="$P-db" WORKER="$P-worker" CLAUDE="$P-claude" VAULT="$P-vault" STATE="$P-state"
 
 cleanup() {
 	status=$?
@@ -21,7 +22,7 @@ cleanup() {
 	"$ENGINE" rm -f -v "$WORKER" "$CLAUDE" >/dev/null 2>&1 || true
 	# last: the others use its network, and it cannot go while they are there
 	"$ENGINE" rm -f -v "$DB" >/dev/null 2>&1 || true
-	"$ENGINE" volume rm "$VAULT" >/dev/null 2>&1 || true
+	"$ENGINE" volume rm "$VAULT" "$STATE" >/dev/null 2>&1 || true
 	exit "$status"
 }
 trap cleanup EXIT
@@ -58,29 +59,65 @@ SQL
 "$ENGINE" run -d --name "$CLAUDE" --network "container:$DB" \
 	-v "$ROOT/worker/test/fake-claude.ts:/srv/worker/fake-claude.ts:ro,z" "$IMAGE" \
 	node fake-claude.ts 8080 >/dev/null
-"$ENGINE" run -d --name "$WORKER" --network "container:$DB" \
-	--read-only --tmpfs /tmp --cap-drop all --security-opt no-new-privileges \
-	-e DATABASE_URL='mysql://root:smoke-only@127.0.0.1:3306/secondbrain?allowPublicKeyRetrieval=true' \
-	-e VAULT_OWNER_EMAIL=owner@example.com -e ANTHROPIC_API_KEY=not-a-real-key \
-	-e ANTHROPIC_BASE_URL=http://127.0.0.1:8080 -v "$VAULT:/vault" "$IMAGE" >/dev/null
+in_worker() { "$ENGINE" exec "$WORKER" "$@"; }
+probe() {
+	in_worker node -e "fetch('http://127.0.0.1:3000/$1').then(r=>console.log(r.status),()=>console.log(0))"
+}
+start_worker() { # with this network
+	"$ENGINE" rm -f -v "$WORKER" >/dev/null 2>&1 || true
+	"$ENGINE" run -d --name "$WORKER" --network "$1" \
+		--read-only --tmpfs /tmp --cap-drop all --security-opt no-new-privileges \
+		-e DATABASE_URL='mysql://root:smoke-only@127.0.0.1:3306/secondbrain?allowPublicKeyRetrieval=true' \
+		-e VAULT_OWNER_EMAIL=owner@example.com -e ANTHROPIC_API_KEY=not-a-real-key \
+		-e ANTHROPIC_BASE_URL=http://127.0.0.1:8080 -v "$VAULT:/vault" -v "$STATE:/state" "$IMAGE" >/dev/null
+}
+logs() { "$ENGINE" logs "$WORKER" 2>&1; }
+logged() { # wait for this text, at most so many seconds
+	for _ in $(seq "$2"); do
+		grep -q "$1" <<<"$(logs)" && return
+		sleep 1
+	done
+	fail "not in the log: $1"
+}
 
+start_worker "container:$DB"
+logged 'could not install Claude Code (ERR_PNPM_[A-Z_]*)' 120
+[ "$(probe healthz)" = 200 ] || fail 'healthz while it cannot install'
+[ "$(probe readyz)" = 503 ] || fail 'ready without Claude Code'
+[ "$(echo 'SELECT state FROM note_jobs' | sql)" = queued ] || fail 'a job was taken without Claude Code'
+ok 'without a network it stays alive, is not ready, and tries again'
+
+start_worker "${SMOKE_NETWORK:-podman}"
+logged 'installing Claude Code' 30
+[ "$(probe healthz) $(probe readyz)" = '200 503' ] || fail 'healthz or readyz while installing'
+sleep 2
+"$ENGINE" kill "$WORKER" >/dev/null
+start_worker "${SMOKE_NETWORK:-podman}"
+logged 'Claude Code is installed' 600
+[ "$(in_worker sh -c 'ls -A /state/program | wc -l')" = 1 ] || fail 'an unfinished install was left'
+ok 'installs Claude Code, also after being killed halfway'
+
+start_worker "container:$DB"
 state() { echo 'SELECT state FROM note_jobs' | sql; }
 for _ in $(seq 60); do
 	case "$(state)" in done | failed) break ;; esac
 	sleep 1
 done
 [ "$(state)" = "done" ] || fail "the notes job is: $(state)"
-in_worker() { "$ENGINE" exec "$WORKER" "$@"; }
 in_worker grep -q 'kept words' /vault/inbox/smoke-note.md || fail 'no note in the inbox'
 in_worker test ! -e /vault/inbox/bash.md || fail 'a shell command ran'
 [ "$(in_worker ls /vault/inbox | wc -l)" = 2 ] || fail 'the inbox holds something else'
+in_worker sh -c '! find /state -name "planted*" | grep .' || fail 'a tool wrote to the program folder'
+grep -q 'refused tools: Read, Glob, Write' <<<"$(logs)" ||
+	fail 'reading outside, or listing or writing the program folder, was not refused'
+got=$("$ENGINE" logs "$CLAUDE" 2>&1)
+[ "$(grep -c '^[1-7]: ' <<<"$got")" -ge 7 ] || fail 'not every tool was tried'
+grep -E 'mysql://|root:x:|[0-9a-f]{16}/|not-a-real-key' <<<"$got" && fail 'a tool returned what it may not see'
+grep -q install <<<"$(logs)" && fail 'it installed again'
 [ -z "$(in_worker ls /tmp/work)" ] || fail 'a private copy was left behind'
-ok 'a text became one note, with no network and a read-only file system'
+ok 'a text became one note, with the kept install, no network and a read-only file system'
 
-for probe in healthz readyz; do
-	in_worker node -e "fetch('http://127.0.0.1:3000/$probe').then(r=>process.exit(r.ok?0:1))" ||
-		fail "$probe"
-done
+[ "$(probe healthz) $(probe readyz)" = '200 200' ] || fail 'healthz or readyz'
 ok 'healthz and readyz'
 [ "$(in_worker id -u)" = 10001 ] || fail 'not the user that owns the vault'
 ok 'runs as a non-root user'
@@ -102,7 +139,7 @@ done
 [ "$("$ENGINE" inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$WORKER")" = 'false 0' ] ||
 	fail 'did not stop cleanly on SIGTERM'
 ok 'stops cleanly on SIGTERM'
-"$ENGINE" logs "$WORKER" 2>&1 | grep -E 'words|Smoke|smoke-note|not-a-real-key|owner@' &&
+logs | grep -E 'words|Smoke|smoke-note|not-a-real-key|owner@' &&
 	fail 'a text, title, key or email was logged'
 ok 'no texts, titles, keys or emails in the log'
 found=$("$ENGINE" run --rm --network none "$IMAGE" sh -c \

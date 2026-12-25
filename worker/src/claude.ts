@@ -2,10 +2,11 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { query, type HookCallback, type SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { HookCallback, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { parseNote } from '../../app/src/lib/server/notes/note.ts';
 import type { Draft, Run } from '../../app/src/lib/server/notes/queue.ts';
 import { createGate, noteProblem, TOOLS } from './gate.ts';
+import { loadSdk } from './program.ts';
 import type { Settings } from './settings.ts';
 import { drafts, sha256 } from './vault.ts';
 
@@ -114,6 +115,7 @@ function measured(run: Run, result: SDKResultMessage) {
 
 /** Fills in `run` as it goes, so that what was spent is known however this ends. */
 export async function write(settings: Settings, request: Request, run: Run): Promise<Result> {
+	const { query } = await loadSdk(settings.program);
 	const copy = path.join(request.dir, 'vault');
 	const home = path.join(request.dir, 'home');
 	await mkdir(home, { recursive: true, mode: 0o700 });

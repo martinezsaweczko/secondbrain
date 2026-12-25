@@ -3,31 +3,33 @@
 #   podman build -f worker/Containerfile -t secondbrain-worker .
 # podman: add --format docker so the HEALTHCHECK is kept.
 #
-# The image contains Claude Code, which is not open source: do not publish it as a public package.
+# Claude Code and its Agent SDK have no open-source licence, so this public image does not contain
+# them: src/program.ts installs the locked version from npm into /state on first start.
 
 FROM docker.io/library/node:24-slim AS deps
 WORKDIR /srv
 RUN corepack enable
 COPY app/package.json app/pnpm-lock.yaml app/pnpm-workspace.yaml app/
-COPY worker/package.json worker/pnpm-lock.yaml worker/pnpm-workspace.yaml worker/
-RUN cd app && pnpm install --prod --frozen-lockfile --ignore-scripts \
-	&& cd ../worker && pnpm install --prod --frozen-lockfile --ignore-scripts
+RUN cd app && pnpm install --prod --frozen-lockfile --ignore-scripts
 
 FROM docker.io/library/node:24-slim
 WORKDIR /srv/worker
 ENV NODE_ENV=production \
 	PORT=3000 \
+	COREPACK_HOME=/opt/corepack \
 	VAULT_DIR=/vault \
+	PROGRAM_DIR=/state/program \
 	WORK_DIR=/tmp/work
 
-# where a volume goes; it takes this owner when first mounted
-RUN useradd --uid 10001 --no-create-home vault && mkdir -p /vault && chown vault:vault /vault
+COPY worker/package.json worker/pnpm-lock.yaml worker/pnpm-workspace.yaml ./
+# pnpm for the install at start; /vault and /state take this owner when a volume is first mounted
+RUN corepack enable && corepack install && pnpm --version && chmod -R a+rX /opt/corepack \
+	&& useradd --uid 10001 --no-create-home vault \
+	&& mkdir -p /vault /state && chown vault:vault /vault /state && chmod 700 /vault /state
 
 COPY --from=deps /srv/app/node_modules /srv/app/node_modules
-COPY --from=deps /srv/worker/node_modules ./node_modules
 COPY app/package.json /srv/app/
 COPY app/src /srv/app/src
-COPY worker/package.json ./
 COPY worker/.claude-plugin ./.claude-plugin
 COPY worker/skills ./skills
 COPY worker/src ./src

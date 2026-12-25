@@ -31,4 +31,8 @@ scripts/smoke-image.sh localhost/secondbrain-worker
 
 `skills/obsidian-markdown` comes from [obsidian-skills](https://github.com/kepano/obsidian-skills) (MIT licence, included).
 
-The image contains Claude Code, which is not open source. Keep its package private.
+## Claude Code is installed at start
+
+Claude Code and its Agent SDK have no open-source licence, so the public image does not contain them. On first start `src/program.ts` installs the version in `pnpm-lock.yaml` from npm into `/state/program` (about 400 MB) and keeps it. Until then `/readyz` answers 503 and no job is taken. A new locked version replaces the old one. Later starts need no download.
+
+`/state` must be a volume of its own: not the vault, and not the `/state` of `sync/`, which holds the Obsidian login. `scripts/check-licences.sh` checks every layer of an image.

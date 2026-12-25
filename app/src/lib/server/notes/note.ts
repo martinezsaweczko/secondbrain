@@ -45,7 +45,9 @@ export function parseNote(content: string, file: string) {
 	const links = new Map<string, string>();
 	for (const [, target, label] of rest.matchAll(LINK)) {
 		const name = target.split('/').at(-1)!.trim();
-		if (name && !links.has(name)) links.set(name, (label ?? name).trim());
+		// Obsidian finds a note whatever the case of the link
+		const note = name.toLowerCase();
+		if (name && !links.has(note)) links.set(note, (label ?? name).trim());
 	}
 	const body = heading ? rest.replace(heading[0], '') : rest;
 	const related = RELATED.exec(body);

@@ -36,4 +36,4 @@ git tag -a v0.2.0 -m "v0.2.0"
 git push origin v0.2.0
 ```
 
-The images are `ghcr.io/martinezsaweczko/secondbrain`, `secondbrain-whisper`, `secondbrain-sync` and `secondbrain-worker`. Obsidian Headless has no open-source licence, so the sync image does not contain it; the container installs it on first start. The worker image does contain Claude Code, which is not open source either: keep that package private.
+The images are `ghcr.io/martinezsaweczko/secondbrain`, `secondbrain-whisper`, `secondbrain-sync` and `secondbrain-worker`. Obsidian Headless and Claude Code have no open-source licence, so the sync and worker images do not contain them; each container installs its own on first start.
