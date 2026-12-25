@@ -270,11 +270,15 @@ describe('migrations', () => {
 				await expect(runMigrations(t.url, bad.folder)).rejects.toMatchObject({
 					code: 'ER_PARSE_ERROR'
 				});
-				const [rows] = await observer.query(
-					`SELECT IS_FREE_LOCK(CONCAT('migrate:', LEFT(SHA2(?, 256), 32))) AS free`,
-					[t.name]
-				);
-				expect((rows as { free: number }[])[0].free).toBe(1);
+				const free = async () => {
+					const [rows] = await observer.query(
+						`SELECT IS_FREE_LOCK(CONCAT('migrate:', LEFT(SHA2(?, 256), 32))) AS free`,
+						[t.name]
+					);
+					return (rows as { free: number }[])[0].free;
+				};
+				// the server frees it when it notices that the connection has closed
+				await expect.poll(free, { timeout: 5000 }).toBe(1);
 				expect(await recorded(t)).toBe(1);
 			});
 		} finally {
