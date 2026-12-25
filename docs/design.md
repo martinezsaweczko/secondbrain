@@ -107,7 +107,7 @@ Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian
 - Conflicting edits are merged or saved as a "(Conflicted copy ...)" file. Creating only new notes in `inbox/` avoids almost all of them.
 - Useful modes: `pull-only` and `mirror-remote`. **(proposed)** Start with `pull-only`, which can never change the real vault, then switch to `bidirectional`.
 - Do not run it on a computer that also syncs the same vault with the desktop app.
-- It is an open beta with version 0.0.x and no open-source licence, so pin the version. Install it from npm when building, and keep any image that contains it private.
+- It is an open beta with version 0.0.x and no open-source licence, so pin the version. The public image does not contain it; the container installs it into `/state` on first start.
 
 ## Claude and skills (proposed)
 

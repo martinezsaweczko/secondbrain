@@ -1,5 +1,5 @@
 /** The `sessions` table. Pure over a Drizzle handle or transaction. */
-import { and, eq, gt, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, ne } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
 import { sessions, users, type UserRow } from '../db/schema.ts';
 import {
@@ -14,6 +14,9 @@ export interface SessionRow {
 	lastRenewedAt: Date;
 	expiresAt: Date;
 }
+
+/** A person keeps the newest this many; an older device has to sign in again. */
+export const MAX_SESSIONS = 20;
 
 const later = (from: Date, seconds: number) => new Date(from.getTime() + seconds * 1000);
 
@@ -46,6 +49,13 @@ export async function createSession(
 		lastRenewedAt: now,
 		expiresAt: later(now, SESSION_TTL_SECONDS)
 	});
+	const others = await db
+		.select({ hash: sessions.tokenHash })
+		.from(sessions)
+		.where(and(eq(sessions.userId, userId), ne(sessions.tokenHash, hashToken(token))))
+		.orderBy(desc(sessions.createdAt), desc(sessions.lastRenewedAt));
+	const excess = others.slice(MAX_SESSIONS - 1).map((row) => row.hash);
+	if (excess.length) await db.delete(sessions).where(inArray(sessions.tokenHash, excess));
 	return token;
 }
 

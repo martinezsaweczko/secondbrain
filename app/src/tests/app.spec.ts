@@ -4,14 +4,22 @@
  */
 import { isRedirect, type RequestEvent } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { readdirSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startFakeOidc, type FakeOidc } from '../lib/server/auth/fake-oidc.ts';
 import { sessionCache } from '../lib/server/auth/index.ts';
-import { hashToken, newSessionToken } from '../lib/server/auth/session.ts';
+import { createSession, MAX_SESSIONS } from '../lib/server/auth/sessions.ts';
+import {
+	hashToken,
+	newSessionToken,
+	sessionCookieValue,
+	tokenFromCookie
+} from '../lib/server/auth/session.ts';
 import { closeDb } from '../lib/server/db/app.ts';
-import { sessions, users } from '../lib/server/db/schema.ts';
+import { recordings, sessions, users } from '../lib/server/db/schema.ts';
 import { createTestDb, type TestDb } from '../lib/server/db/test-db.ts';
 import type { Settings } from '../lib/server/settings.ts';
 
@@ -30,6 +38,10 @@ const readyz = await import('../routes/readyz/+server.ts');
 const login = await import('../routes/login/+page.server.ts');
 const people = await import('../routes/admin/people/+page.server.ts');
 const adminLayout = await import('../routes/admin/+layout.server.ts');
+const api = await import('../routes/api/recordings/+server.ts');
+const audioApi = await import('../routes/api/recordings/[id]/audio/+server.ts');
+const recordingPage = await import('../routes/(save)/r/[id]/+page.server.ts');
+const recordingList = await import('../routes/(save)/+layout.server.ts');
 
 let t: TestDb;
 let provider: FakeOidc;
@@ -39,6 +51,7 @@ beforeAll(async () => {
 	provider = await startFakeOidc({ clientId: 'client', clientSecret: 'secret' });
 	state.settings = {
 		databaseUrl: t.url,
+		recordingsDir: mkdtempSync(path.join(tmpdir(), 'sb-app-')),
 		publicOrigin: ORIGIN,
 		sessionSecret: SECRET,
 		cookieSecure: true,
@@ -56,6 +69,7 @@ afterAll(async () => {
 	await closeDb();
 	await t.drop();
 	await provider.close();
+	rmSync(state.settings.recordingsDir, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -143,6 +157,9 @@ async function signIn(email: string, sub = email) {
 	return { cookies, location };
 }
 
+/** What the database knows a cookie by. */
+const hashOf = (cookie: string) => hashToken(tokenFromCookie(cookie, SECRET)!);
+
 const account = async (email: string) =>
 	(await t.db.select().from(users).where(eq(users.email, email)))[0];
 
@@ -180,7 +197,9 @@ describe('default deny', () => {
 	];
 
 	it('protects every route that exists, except the public ones', async () => {
-		expect(routes).toEqual(expect.arrayContaining([...open, '/', '/settings', '/admin/people']));
+		expect(routes).toEqual(
+			expect.arrayContaining([...open, '/(save)', '/settings', '/admin/people', '/api/recordings'])
+		);
 		for (const route of routes) {
 			expect((await visit(route)).reached, `GET ${route}`).toBe(open.includes(route));
 			const posted = await visit(route, { method: 'POST' });
@@ -279,7 +298,7 @@ describe('hook', () => {
 
 	it('answers the probes without a session or the database being read', async () => {
 		const spy = vi.spyOn(sessionCache, 'get').mockRejectedValue(new Error('down'));
-		const cookies = jar({ [SESSION_COOKIE]: newSessionToken() });
+		const cookies = jar({ [SESSION_COOKIE]: sessionCookieValue(newSessionToken(), SECRET) });
 		expect((await visit('/healthz', { cookies })).reached).toBe(true);
 		expect((await visit('/readyz', { cookies })).reached).toBe(true);
 		expect(spy).not.toHaveBeenCalled();
@@ -301,7 +320,7 @@ describe('hook', () => {
 	it('shows an error page, and lets nobody in, when the database cannot be read', async () => {
 		const spy = vi.spyOn(sessionCache, 'get').mockRejectedValue(new Error('down'));
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
-		const cookies = jar({ [SESSION_COOKIE]: newSessionToken() });
+		const cookies = jar({ [SESSION_COOKIE]: sessionCookieValue(newSessionToken(), SECRET) });
 		const { response, reached } = await visit('/', { cookies });
 		expect(response.status).toBe(503);
 		expect(reached).toBe(false);
@@ -325,7 +344,7 @@ describe('hook', () => {
 			const failed = await t.db
 				.select()
 				.from(sessions)
-				.where(eq(sessions.tokenHash, hashToken(cookies.get(SESSION_COOKIE)!)))
+				.where(eq(sessions.tokenHash, hashOf(cookies.get(SESSION_COOKIE)!)))
 				.catch((error: unknown) => error);
 			expect(String(failed)).toContain('select'); // the raw error does carry the statement
 			handleError({ kind: 'unknown', error: failed, event: event('/') } as never);
@@ -337,7 +356,7 @@ describe('hook', () => {
 		expect(text).toContain('ER_NO_SUCH_TABLE');
 		expect(text).not.toMatch(/secret\.person|select|insert|delete from|token_hash/i);
 		expect(text).not.toContain(cookies.get(SESSION_COOKIE));
-		expect(text).not.toContain(hashToken(cookies.get(SESSION_COOKIE)!));
+		expect(text).not.toContain(hashOf(cookies.get(SESSION_COOKIE)!));
 	});
 });
 
@@ -387,7 +406,7 @@ describe('callback and cookies', () => {
 			maxAge: 30 * 86400
 		});
 		const [row] = await t.db.select().from(sessions);
-		expect(row.tokenHash).toBe(hashToken(session.value!));
+		expect(row.tokenHash).toBe(hashOf(session.value!));
 		expect(row.expiresAt.getTime() - row.createdAt.getTime()).toBe(30 * 86_400_000);
 	});
 
@@ -407,8 +426,8 @@ describe('callback and cookies', () => {
 		await redirected(() => callback.GET(event(back.pathname + back.search, first) as never));
 		const hashes = (await t.db.select().from(sessions)).map((r) => r.tokenHash);
 		expect(hashes).toHaveLength(2);
-		expect(hashes).toContain(hashToken(first.cookies.values.get(SESSION_COOKIE)!));
-		expect(hashes).not.toContain(hashToken(old));
+		expect(hashes).toContain(hashOf(first.cookies.values.get(SESSION_COOKIE)!));
+		expect(hashes).not.toContain(hashOf(old));
 	});
 
 	it('sets no session when the state does not match', async () => {
@@ -616,5 +635,213 @@ describe('signing out', () => {
 	it('is POST only, and there is no other way in', () => {
 		expect(Object.keys(logout)).toEqual(['POST']);
 		expect(Object.keys(logoutAll)).toEqual(['POST']);
+	});
+});
+
+describe('recordings', () => {
+	const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(64, 1)]);
+
+	/** The upload as the phone sends it: through the hook, then the handler. */
+	async function send(cookies: Jar, owner: number) {
+		const call = { cookies, method: 'POST', type: 'audio/webm', body: WEBM };
+		const hooked = await visit('/api/recordings', call);
+		if (!hooked.reached) return { status: hooked.response.status, id: '' };
+		const e = event('/api/recordings', call);
+		e.locals.user = hooked.event.locals.user;
+		for (const [name, value] of Object.entries({
+			'x-owner': String(owner),
+			'x-client-id': randomUUID(),
+			'x-seconds': '3',
+			'x-levels': '123',
+			'x-recorded-at': new Date().toISOString()
+		})) {
+			e.request.headers.set(name, value);
+		}
+		try {
+			const response = await api.POST(e as never);
+			return { status: response.status, id: ((await response.json()) as { id: string }).id };
+		} catch (err) {
+			return { status: (err as { status: number }).status, id: '' };
+		}
+	}
+
+	async function person(email: string, status: 'pending' | 'approved' | 'blocked' = 'approved') {
+		const { cookies } = await signIn(email);
+		if (status !== 'pending') {
+			await t.db.update(users).set({ status }).where(eq(users.email, email));
+		}
+		sessionCache.invalidate();
+		return { cookies, id: (await account(email)).id };
+	}
+
+	/** Runs a load, action or endpoint as this person; the status of what it throws. */
+	async function as(
+		who: { cookies: Jar },
+		run: (e: never) => unknown,
+		params: Record<string, string>,
+		form?: Record<string, string>
+	) {
+		const call = form
+			? {
+					cookies: who.cookies,
+					method: 'POST',
+					type: 'application/x-www-form-urlencoded',
+					body: new URLSearchParams(form)
+				}
+			: { cookies: who.cookies };
+		const hooked = await visit('/settings', call);
+		const e = event('/settings', call) as unknown as Record<string, unknown>;
+		e.locals = hooked.event.locals;
+		e.params = params;
+		e.depends = () => {};
+		try {
+			const result = (await run(e as never)) as { status?: number } | undefined;
+			return result?.status ?? 200;
+		} catch (err) {
+			if (isRedirect(err)) return err.status;
+			return (err as { status: number }).status;
+		}
+	}
+
+	it('takes uploads from approved people only, and only as themselves', async () => {
+		const ana = await person('ana@example.com');
+		const pending = await person('wait@example.com', 'pending');
+		const blocked = await person('no@example.com', 'blocked');
+		expect((await send(jar(), ana.id)).status).toBe(401);
+		expect((await send(pending.cookies, pending.id)).status).toBe(403);
+		expect((await send(blocked.cookies, blocked.id)).status).toBe(403);
+		expect(await t.db.select().from(recordings)).toEqual([]);
+
+		// ana's take, but the cookie has become someone else's
+		const bea = await person('bea@example.com');
+		expect((await send(bea.cookies, ana.id)).status).toBe(409);
+		expect(await t.db.select().from(recordings)).toEqual([]);
+		expect((await send(ana.cookies, ana.id)).status).toBe(200);
+	});
+
+	it('answers 404 for someone else’s recording, the admin included', async () => {
+		const ana = await person('ana@example.com');
+		const boss = await person('boss@example.com');
+		const { id } = await send(ana.cookies, ana.id);
+		await t.db.update(recordings).set({ state: 'review', transcript: 'private' });
+
+		for (const target of [id, randomUUID(), 'nonsense']) {
+			const params = { id: target };
+			expect(await as(boss, recordingPage.load as never, params)).toBe(404);
+			expect(await as(boss, audioApi.GET as never, params)).toBe(404);
+			expect(await as(boss, recordingPage.actions.save as never, params, { transcript: 'x' })).toBe(
+				404
+			);
+			expect(await as(boss, recordingPage.actions.discard as never, params, {})).toBe(404);
+			expect(await as(boss, recordingPage.actions.retry as never, params, {})).toBe(404);
+		}
+		const [kept] = await t.db.select().from(recordings);
+		expect(kept).toMatchObject({ state: 'review', transcript: 'private' });
+		expect(await as(ana, recordingPage.load as never, { id })).toBe(200);
+		expect(await as(ana, audioApi.GET as never, { id })).toBe(200);
+	});
+
+	it('refuses every recording handler to the unapproved, even without the hook', async () => {
+		const handlers = [
+			api.POST,
+			api.GET,
+			audioApi.GET,
+			recordingPage.load,
+			recordingPage.actions.save,
+			recordingPage.actions.discard,
+			recordingPage.actions.retry,
+			recordingList.load
+		] as unknown as ((e: never) => unknown)[];
+		for (const user of [null, { id: 1, status: 'pending' }, { id: 1, status: 'blocked' }]) {
+			const e = event('/settings') as unknown as Record<string, unknown>;
+			Object.assign(e, { locals: { user }, params: { id: randomUUID() }, depends: () => {} });
+			for (const handler of handlers) {
+				await expect(async () => handler(e as never)).rejects.toMatchObject({
+					status: user ? 403 : 401
+				});
+			}
+		}
+	});
+
+	it('serves a part of the audio, as iPhones ask for it', async () => {
+		const ana = await person('ana@example.com');
+		const { id } = await send(ana.cookies, ana.id);
+		const get = async (range: string) => {
+			const e = event('/settings') as unknown as Record<string, unknown>;
+			const user = (await visit('/settings', { cookies: ana.cookies })).event.locals.user;
+			Object.assign(e, { locals: { user }, params: { id } });
+			(e.request as Request).headers.set('range', range);
+			return audioApi.GET(e as never);
+		};
+		const part = await get('bytes=0-1');
+		expect([part.status, part.headers.get('content-range')]).toEqual([
+			206,
+			`bytes 0-1/${WEBM.length}`
+		]);
+		expect(Buffer.from(await part.arrayBuffer())).toEqual(WEBM.subarray(0, 2));
+		expect((await get('bytes=-4')).headers.get('content-length')).toBe('4');
+		expect((await get('bytes=999-')).status).toBe(416);
+	});
+});
+
+describe('made-up cookies', () => {
+	const token = newSessionToken();
+	const signed = sessionCookieValue(token, SECRET);
+
+	it.each([
+		['a bare token', token],
+		['a signature made with another secret', sessionCookieValue(token, `${SECRET}x`)],
+		['a random signature', `${token}.${newSessionToken()}`],
+		[
+			'a changed token',
+			sessionCookieValue(newSessionToken(), SECRET).slice(0, 43) + signed.slice(43)
+		]
+	])('never reach the database: %s', async (_, value) => {
+		const lookup = vi.spyOn(sessionCache, 'get');
+		const cookies = jar({ [SESSION_COOKIE]: value });
+		expect((await visit('/', { cookies }, '/(save)')).reached).toBe(false);
+		await visit('/logout', { cookies, method: 'POST' });
+		await redirected(() => logout.POST(event('/logout', { cookies, method: 'POST' }) as never));
+		expect(lookup).not.toHaveBeenCalled();
+		lookup.mockRestore();
+	});
+
+	it('are what a signed one is not', async () => {
+		expect(tokenFromCookie(signed, SECRET)).toBe(token);
+	});
+
+	it('are not logged once per request while the database is unavailable', async () => {
+		const lookup = vi.spyOn(sessionCache, 'get').mockRejectedValue(new Error('down'));
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+		const cookies = jar({ [SESSION_COOKIE]: signed });
+		for (let i = 0; i < 20; i++) {
+			expect((await visit('/settings', { cookies })).response.status).toBe(503);
+		}
+		expect(log).toHaveBeenCalledTimes(1);
+		vi.setSystemTime(Date.now() + 6000);
+		await visit('/settings', { cookies });
+		expect(log).toHaveBeenCalledTimes(2);
+		vi.useRealTimers();
+		lookup.mockRestore();
+		log.mockRestore();
+	});
+});
+
+describe('sessions of one person', () => {
+	it('are the newest twenty', async () => {
+		const first = await signIn('many@example.com');
+		const { id } = await account('many@example.com');
+		const other = await signIn('other@example.com');
+		const start = Date.now();
+		let token = '';
+		for (let i = 1; i <= MAX_SESSIONS; i++) {
+			token = await createSession(t.db, id, undefined, new Date(start + i * 1000));
+		}
+		const hashes = (await t.db.select().from(sessions)).map((s) => s.tokenHash);
+		expect(hashes).toHaveLength(MAX_SESSIONS + 1);
+		expect(hashes).toContain(hashToken(token));
+		expect(hashes).not.toContain(hashOf(first.cookies.values.get(SESSION_COOKIE)!));
+		expect(hashes).toContain(hashOf(other.cookies.values.get(SESSION_COOKIE)!));
 	});
 });

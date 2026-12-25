@@ -45,4 +45,17 @@ describe('ttl cache', () => {
 		for (let id = 2; id <= 10; id++) await cache.get(id);
 		expect(cache.size()).toBeLessThanOrEqual(3);
 	});
+
+	it('does not remember "not found", so it cannot push out what was found', async () => {
+		let loads = 0;
+		const cache = createTtlCache({
+			load: async (id: number) => (loads++, id === 1 ? { id } : null),
+			maxEntries: 3
+		});
+		await cache.get(1);
+		for (let id = 2; id <= 10; id++) expect(await cache.get(id)).toBeNull();
+		expect(cache.size()).toBe(1);
+		await cache.get(1);
+		expect(loads).toBe(10);
+	});
 });

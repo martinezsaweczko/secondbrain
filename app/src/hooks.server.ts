@@ -3,7 +3,13 @@ import { cookieOptions } from '#lib/server/auth/cookies.ts';
 import { decideAccess, resolveSession } from '#lib/server/auth/current.ts';
 import { sessionCache } from '#lib/server/auth/index.ts';
 import { isCrossSite } from '#lib/server/auth/origin.ts';
-import { needsRenewal, sessionCookieName, SESSION_TTL_SECONDS } from '#lib/server/auth/session.ts';
+import {
+	needsRenewal,
+	sessionCookieName,
+	sessionCookieValue,
+	SESSION_TTL_SECONDS,
+	tokenFromCookie
+} from '#lib/server/auth/session.ts';
 import { findSession, renewSession } from '#lib/server/auth/sessions.ts';
 import { config } from '#lib/server/config.ts';
 import { closeDb, db, migrated } from '#lib/server/db/app.ts';
@@ -44,20 +50,27 @@ const NO_RENEWAL = new Set(['/logout', '/logout/all', '/auth/google/callback']);
  * the session is gone: it was ended while this request was on its way.
  */
 async function renew(event: Parameters<Handle>[0]['event'], hash: string, token: string) {
-	const { cookieSecure } = config();
+	const { cookieSecure, sessionSecret } = config();
 	const renewed = await renewSession(db(), hash);
 	sessionCache.invalidate(hash);
 	// nothing changed: either another request renewed it just now, or it was deleted
 	if (!renewed) return (await findSession(db(), hash)) !== null;
-	event.cookies.set(sessionCookieName(cookieSecure), token, {
+	event.cookies.set(sessionCookieName(cookieSecure), sessionCookieValue(token, sessionSecret), {
 		...cookieOptions(cookieSecure),
 		maxAge: SESSION_TTL_SECONDS
 	});
 	return true;
 }
 
+/** An outage or a flood must not fill the log with one line per request. */
+const LOG_EVERY_MS = 5000;
+let loggedAt = 0;
+
 const unavailable = (err: unknown) => {
-	console.error(`[db] unavailable (${reason(err)})`);
+	if (Date.now() - loggedAt >= LOG_EVERY_MS) {
+		loggedAt = Date.now();
+		console.error(`[db] unavailable (${reason(err)})`);
+	}
 	return errorResponse(503, 'unavailable');
 };
 
@@ -72,10 +85,10 @@ const guarded: Handle = async ({ event, resolve }) => {
 	const routeId = remote ? null : event.route.id;
 	if (routeId !== null && PROBES.has(routeId)) return resolve(event);
 
-	const { publicOrigin, cookieSecure } = config();
+	const { publicOrigin, cookieSecure, sessionSecret } = config();
 	if (isCrossSite(event.request, publicOrigin)) return errorResponse(403, 'crossSite');
 
-	const token = event.cookies.get(sessionCookieName(cookieSecure));
+	const token = tokenFromCookie(event.cookies.get(sessionCookieName(cookieSecure)), sessionSecret);
 	let session: Awaited<ReturnType<typeof resolveSession>>;
 	try {
 		await within(migrated(), MIGRATION_WAIT_MS);

@@ -2,7 +2,7 @@
 
 Personal web app: tap a big button, record voice, transcribe it with Whisper, then Claude with skills turns the transcript into notes in the user's Obsidian vault.
 
-Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin panel and the app shell; recording, notes and Ask are not built yet. Read `docs/design.md` before designing or building anything.
+Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin panel, recording and transcript review; notes and Ask are not built yet. Read `docs/design.md` before designing or building anything.
 
 ## Fixed requirements (from the user)
 
@@ -25,7 +25,7 @@ Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin p
 
 ## Git and releases
 
-- Private repository: `martinezsaweczko/secondbrain`, branch `main`. Conventional commit messages (`feat:`, `fix:`, `docs:`).
+- **Public** repository: `martinezsaweczko/secondbrain`, branch `main`. Never commit credentials, transcripts, notes or new details of the home network. Conventional commit messages (`feat:`, `fix:`, `docs:`).
 - A `vX.Y.Z` tag on `main` publishes the images to GHCR and creates the release (`.github/workflows/pipeline.yml`). Flux deploys from `/home/david/Externo/k8s-homelab-gitops`.
 
 ## Safety rules

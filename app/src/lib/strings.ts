@@ -36,19 +36,169 @@ export const strings = {
 	},
 
 	home: {
-		title: 'Recording isn’t ready yet',
-		text: 'You’re signed in. Saving notes and asking questions are still being built.'
+		emptyTitle: 'Nothing recorded yet',
+		emptyText: 'Tap the button and talk in English, Spanish or both.',
+		emptyNext: 'You’ll get the text to check and save. Notes come later: they aren’t built yet.'
 	},
 
 	dock: {
 		label: 'Record',
 		question: 'What should your voice do?',
 		save: 'Save',
-		ask: 'Ask',
+		ask: 'Ask (not available yet)',
+		askShort: 'Ask',
 		record: 'Record a note',
-		notReady: 'Not ready yet',
-		notReadyWhy: 'Nothing can be recorded for now.'
+		recordWhy: 'You check the text before it’s saved',
+		retry: 'Try again',
+		retryWhy: 'Then tap Allow',
+		starting: 'Allow the microphone'
 	},
+
+	recording: {
+		label: 'Recording a note',
+		listening: 'Listening…',
+		hearing: 'Hearing you',
+		quiet: 'Quiet right now',
+		paused: 'Paused',
+		keepPhone: 'Keep this screen open. Locking the phone or switching apps stops the recording.',
+		keepTab: 'Keep this tab open until you stop.',
+		unsaved: 'This browser isn’t storing the audio. Don’t close this page until it has uploaded.',
+		cancel: 'Cancel…',
+		stopNamed: 'Stop and keep the note',
+		stop: 'Stop',
+		stopNext: 'You check the text next',
+		confirmCancel: (time: string) => ({
+			title: `Discard ${time}?`,
+			text: 'Recording is paused. If you discard it, it can’t be recovered.',
+			yes: 'Discard',
+			no: 'Keep recording'
+		}),
+		nothing: 'Nothing was recorded.',
+		full: 'Stopped: this note reached the longest it can be. The rest wasn’t recorded.',
+		stoppedAt: (time: string) => `Recording stopped at ${time}`,
+		interrupted: (time: string) =>
+			`You left the app or the phone locked, or the page was closed. Everything up to ${time} is safe on this device. Anything after that wasn’t recorded.`,
+		keep: (time: string) => `Keep ${time}`
+	},
+
+	microphone: {
+		bar: 'Recording',
+		denied: {
+			title: 'The microphone is off',
+			text: 'secondBrain isn’t allowed to use it, so nothing was recorded.',
+			steps: [
+				'Close secondBrain and open it again.',
+				'Tap the record button, then Allow.',
+				'If it doesn’t ask, turn the microphone on for this site in your browser’s settings. On an iPhone, look under Safari in the Settings app.'
+			]
+		},
+		'no-microphone': {
+			title: 'No microphone to record with',
+			text: 'None was found, or another app is using it. Nothing was recorded.',
+			steps: [
+				'Close other apps that use the microphone.',
+				'Check that a microphone is connected, then try again.'
+			]
+		},
+		unsupported: {
+			title: 'This browser can’t record',
+			text: 'Recording needs a current browser and a secure (https) address. Nothing was recorded.',
+			steps: ['Open secondBrain in Safari or Chrome at its https address.']
+		}
+	},
+
+	list: {
+		needsYou: 'Needs you',
+		working: 'Working on it',
+		uploading: 'Uploading…',
+		savedToday: 'Saved today',
+		keptNote: 'Notes aren’t built yet. Your text is kept and will become notes later.',
+		kept: 'Text kept',
+		recording: (time: string) => `Recording, ${time}`,
+		ready: 'Ready to review',
+		failed: 'Couldn’t transcribe',
+		transcribing: 'Transcribing…',
+		queued: 'Uploaded, waiting its turn',
+		waiting: 'Waiting for the transcription service',
+		review: 'Review',
+		open: 'Open',
+		retry: 'Retry',
+		away: 'It’s uploaded. You can close this and come back.',
+		keepOpen: 'Keep the app open until this finishes.',
+		progress: 'Upload',
+		uploadFailed: 'Not uploaded',
+		safe: 'It’s safe on this device. It just hasn’t reached the server.',
+		tryAgain: 'Try again',
+		discard: 'Discard…',
+		discardLocal: 'It’s only on this device. If you discard it, it can’t be recovered.',
+		uploaded: 'Uploaded.',
+		becameReady: 'A recording is ready to review.',
+		problems: {
+			network: 'The connection dropped.',
+			signedOut: 'You’re signed out. Sign in again, then try again.',
+			otherAccount: 'This account can’t upload it. Sign in with the account that recorded it.',
+			tooLarge: 'The recording is too long for the server.',
+			notAudio: 'The server couldn’t recognise it as audio.',
+			server: 'The server couldn’t store it just now.',
+			device: 'This device couldn’t read the recording back.'
+		}
+	},
+
+	review: {
+		title: 'Check the text',
+		label: 'Transcript',
+		consequence: 'Keeps the text and deletes the audio. Notes will be made from it later.',
+		save: 'Save text',
+		discard: 'Discard…',
+		noSpeech: 'No words were heard. Listen, then type them or discard the recording.',
+		empty: 'There’s no text to save.',
+		tooLong: 'That text is too long to save.',
+		changed: 'This recording changed in the meantime. Go back and open it again.',
+		play: 'Play recording',
+		pause: 'Pause recording',
+		confirm: {
+			title: 'Discard this recording?',
+			text: 'The audio and its text are deleted. This can’t be undone.',
+			yes: 'Discard',
+			no: 'Keep it'
+		},
+		saved: 'Text saved. It will become notes later.',
+		discarded: 'Recording discarded',
+		offline: 'That didn’t reach the server. Your text is still here: try again.'
+	},
+
+	transcribing: {
+		title: 'Turning speech into text',
+		queuedTitle: 'Waiting to be transcribed',
+		uploaded: 'Uploaded',
+		now: 'Transcribing…',
+		next: 'Transcribing',
+		started: (seconds: number) =>
+			`Started ${seconds} s ago. A one-minute note can take tens of seconds.`,
+		yourTurn: 'Your turn: check the text',
+		away: 'You can close this and come back. The text will be waiting here.',
+		serviceDown:
+			'The transcription service isn’t answering. Your recording is kept and will be transcribed when it does.'
+	},
+
+	failed: {
+		title: 'Couldn’t transcribe',
+		kept: 'The recording is kept.',
+		reasons: {
+			rejected: 'The audio couldn’t be read.',
+			timeout: 'It took too long.',
+			missing: 'The audio file can’t be found on the server.',
+			other: 'The transcription service had a problem.'
+		},
+		retry: 'Try again'
+	},
+
+	saved: {
+		title: 'Text kept',
+		text: 'The audio is deleted. Notes aren’t built yet: this text will become notes later.'
+	},
+
+	nothingOpen: { title: 'Nothing open', text: 'Pick a recording, or make a new one.' },
 
 	settings: {
 		title: 'Settings',

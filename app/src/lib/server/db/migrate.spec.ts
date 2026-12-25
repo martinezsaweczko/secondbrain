@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { createConnection } from 'mysql2/promise';
 import { describe, expect, it } from 'vitest';
 import { migrationsFolder, runMigrations } from './migrate.ts';
@@ -30,8 +31,18 @@ async function query<T = Record<string, unknown>>(t: TestDb, sql: string, params
 const recorded = async (t: TestDb) =>
 	Number((await query<{ n: number }>(t, 'SELECT COUNT(*) AS n FROM __drizzle_migrations'))[0].n);
 
+/** The notes a run leaves when it dies after these migrations' statements started. */
+async function markBegun(t: TestDb, from: number) {
+	const files = readMigrationFiles({ migrationsFolder: migrationsFolder() });
+	for (const { hash, sql } of files.slice(from)) {
+		for (const n of sql.keys()) {
+			await query(t, 'INSERT IGNORE INTO __migration_progress VALUES (?, ?)', [hash, n]);
+		}
+	}
+}
+
 /** A migrations folder holding the given statements, or the first `keep` real migrations. */
-function folderWith(statements: string[] | number) {
+function folderWith(statements: string[] | number, whens?: number[]) {
 	const folder = mkdtempSync(path.join(tmpdir(), 'sb-migrations-'));
 	mkdirSync(path.join(folder, 'meta'));
 	let entries = journal.entries;
@@ -41,7 +52,7 @@ function folderWith(statements: string[] | number) {
 	} else {
 		entries = statements.map((statement, i) => {
 			writeFileSync(path.join(folder, `${i}.sql`), statement);
-			return { idx: i, when: i + 1, tag: String(i), breakpoints: true };
+			return { idx: i, when: whens?.[i] ?? i + 1, tag: String(i), breakpoints: true };
 		});
 	}
 	writeFileSync(path.join(folder, 'meta/_journal.json'), JSON.stringify({ entries }));
@@ -111,11 +122,137 @@ describe('migrations', () => {
 				await query(t, 'DELETE FROM __drizzle_migrations WHERE created_at >= ?', [
 					journal.entries[kept].when
 				]);
+				await markBegun(t, kept);
 				await runMigrations(t.url);
+				expect(await query(t, 'SELECT * FROM __migration_progress')).toEqual([]);
 				expect(await recorded(t)).toBe(ALL);
 				expect(await schema(t)).toEqual(columns);
 			}
 		});
+	}, 60_000);
+
+	it('finish a run that died between a statement and its record', async () => {
+		const two = folderWith(['CREATE TABLE a (id int)', 'ALTER TABLE a ADD COLUMN b int']);
+		try {
+			await withDb(async (t) => {
+				const first = folderWith(['CREATE TABLE a (id int)']);
+				await runMigrations(t.url, first.folder);
+				first.remove();
+				// the statement happens, writing its record does not
+				await query(
+					t,
+					`CREATE TRIGGER dies BEFORE INSERT ON __drizzle_migrations FOR EACH ROW
+					 SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'dies'`
+				);
+				await expect(runMigrations(t.url, two.folder)).rejects.toThrow('dies');
+				expect(await recorded(t)).toBe(1);
+				await query(t, 'DROP TRIGGER dies');
+				await runMigrations(t.url, two.folder);
+				expect(await recorded(t)).toBe(2);
+			});
+		} finally {
+			two.remove();
+		}
+	}, 60_000);
+
+	it.each([
+		['a table that exists with other columns', 'CREATE TABLE a (other int)'],
+		['an index of that name on another column', 'CREATE UNIQUE INDEX a_idx ON a (y)'],
+		['a misspelt column to drop', 'ALTER TABLE a DROP COLUMN yy'],
+		['two new columns of which one exists', 'ALTER TABLE a ADD COLUMN y int, ADD COLUMN z int']
+	])(
+		'do not record %s as applied, however often they run',
+		async (_, statement) => {
+			const setup = ['CREATE TABLE a (x int, y int)', 'CREATE INDEX a_idx ON a (x)'];
+			const before = folderWith(setup);
+			const after = folderWith([...setup, statement]);
+			try {
+				await withDb(async (t) => {
+					await runMigrations(t.url, before.folder);
+					const columns = await schema(t);
+					for (let i = 0; i < 2; i++) {
+						await expect(runMigrations(t.url, after.folder)).rejects.toMatchObject({
+							code: expect.stringMatching(/^ER_/)
+						});
+					}
+					expect(await recorded(t)).toBe(2);
+					expect(await schema(t)).toEqual(columns);
+				});
+			} finally {
+				before.remove();
+				after.remove();
+			}
+		},
+		60_000
+	);
+
+	it('stop when one in the middle is missing', async () => {
+		await withDb(async (t) => {
+			await runMigrations(t.url);
+			await query(t, 'DELETE FROM __drizzle_migrations WHERE created_at = ?', [
+				journal.entries[2].when
+			]);
+			await expect(runMigrations(t.url)).rejects.toMatchObject({
+				code: 'MIGRATION_MISSING',
+				message: expect.stringContaining('number 2')
+			});
+			expect(await recorded(t)).toBe(ALL - 1);
+		});
+	}, 60_000);
+
+	it('do not skip a new one that carries an older time', async () => {
+		const statements = ['CREATE TABLE a (id int)', 'CREATE TABLE b (id int)'];
+		const first = folderWith(statements.slice(0, 1), [1000]);
+		const merged = folderWith(statements, [1000, 500]);
+		try {
+			await withDb(async (t) => {
+				await runMigrations(t.url, first.folder);
+				await runMigrations(t.url, merged.folder);
+				expect((await schema(t)).some((c) => c.startsWith('b.'))).toBe(true);
+				expect(await recorded(t)).toBe(2);
+			});
+		} finally {
+			first.remove();
+			merged.remove();
+		}
+	}, 60_000);
+
+	it('refuse while someone else holds the lock', async () => {
+		const holder = await createConnection(TEST_ADMIN_URL);
+		try {
+			await withDb(async (t) => {
+				await holder.query(`SELECT GET_LOCK(CONCAT('migrate:', LEFT(SHA2(?, 256), 32)), 0)`, [
+					t.name
+				]);
+				await expect(runMigrations(t.url, undefined, { lockWaitSeconds: 1 })).rejects.toMatchObject(
+					{ code: 'MIGRATION_LOCKED' }
+				);
+				expect(await schema(t)).toEqual([]);
+			});
+		} finally {
+			await holder.end();
+		}
+	}, 60_000);
+
+	it('give a silent statement a short time, unless its file asks for more', async () => {
+		const limits = { statementMs: 1000 };
+		const plain = folderWith(['SELECT SLEEP(3)']);
+		const slow = folderWith(['-- migrate:timeout=10s\nSELECT SLEEP(3)']);
+		try {
+			await withDb(async (t) => {
+				await expect(runMigrations(t.url, plain.folder, limits)).rejects.toMatchObject({
+					code: 'DB_TIMEOUT'
+				});
+			});
+			// a database of its own: the abandoned statement still holds the first one's lock
+			await withDb(async (t) => {
+				await runMigrations(t.url, slow.folder, { ...limits, attemptMs: 2000 });
+				expect(await recorded(t)).toBe(1);
+			});
+		} finally {
+			plain.remove();
+			slow.remove();
+		}
 	}, 60_000);
 
 	it('let only one process work at a time', async () => {

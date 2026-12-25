@@ -9,4 +9,6 @@ build
 src/lib/server/auth/fake-oidc.ts
 src/lib/server/db/test-db.ts
 src/lib/server/db/tcp-proxy.ts
+src/lib/server/recordings/fake-whisper.ts
+.recordings
 scripts

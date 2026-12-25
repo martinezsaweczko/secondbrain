@@ -2,6 +2,7 @@
 # Smoke-test a built image against MySQL 8.4 and the fake provider:
 #   scripts/smoke-image.sh localhost/secondbrain-app
 # Uses host networking so the app reaches the provider on 127.0.0.1. Removes what it starts.
+# The transcriber runs from the same image, against a fake Whisper, on a shared volume.
 # The database starts as a previous install left it (migration 0000 and one admin), and the app
 # gets a user with the production privileges and no others.
 set -euo pipefail
@@ -13,6 +14,10 @@ DB_PORT=${SMOKE_DB_PORT:-3410}
 NAME="${SMOKE_PREFIX:-secondbrain-smoke}-app-$$"
 DB_NAME="${SMOKE_PREFIX:-secondbrain-smoke}-db-$$"
 BASE="http://localhost:$APP_PORT"
+HEALTH_PORT=${SMOKE_HEALTH_PORT:-3402}
+VOLUME="${SMOKE_PREFIX:-secondbrain-smoke}-audio-$$"
+WORKER="${SMOKE_PREFIX:-secondbrain-smoke}-worker-$$"
+WHISPER_PID=
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 WORK=$(mktemp -d)
 FAKE_PID=
@@ -24,7 +29,9 @@ cleanup() {
 		"$ENGINE" logs "$NAME" 2>&1 || true
 	fi
 	"$ENGINE" unpause "$DB_NAME" >/dev/null 2>&1 || true
-	"$ENGINE" rm -f -v "$NAME" "$NAME-https" "$DB_NAME" >/dev/null 2>&1 || true
+	"$ENGINE" rm -f -v "$NAME" "$NAME-https" "$WORKER" "$DB_NAME" >/dev/null 2>&1 || true
+	"$ENGINE" volume rm "$VOLUME" >/dev/null 2>&1 || true
+	[ -n "$WHISPER_PID" ] && kill "$WHISPER_PID" 2>/dev/null || true
 	[ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null || true
 	rm -rf "$WORK"
 	exit "$status"
@@ -87,7 +94,7 @@ start_app() { # name port public-origin [more run options]
 		-e DATABASE_URL="$DB_URL" \
 		-e GOOGLE_CLIENT_ID=local-test -e GOOGLE_CLIENT_SECRET=local-test-secret \
 		-e GOOGLE_ISSUER="$ISSUER" -e ADMIN_EMAILS=boss@example.com \
-		"${@:4}" "$IMAGE" >/dev/null
+		-v "$VOLUME:/data/recordings" "${@:4}" "$IMAGE" >/dev/null
 }
 start_app "$NAME" "$APP_PORT" "$BASE"
 
@@ -118,9 +125,9 @@ done
 expect 200 'GET /readyz' "$BASE/readyz"
 [ "$(admin_row)" = "$BEFORE" ] || fail "the admin row changed in the upgrade: $(admin_row)"
 ok 'upgraded from 0000 with the restricted user; the admin row is unchanged'
-[ "$(echo 'SELECT COUNT(*) FROM __drizzle_migrations' | mysql_as app smoke-app)" = 5 ] ||
+[ "$(echo 'SELECT COUNT(*) FROM __drizzle_migrations' | mysql_as app smoke-app)" = 6 ] ||
 	fail 'not every migration is recorded'
-ok 'all 5 migrations recorded'
+ok 'all 6 migrations recorded'
 expect 200 'GET /login' "$BASE/login"
 csp=$(grep -i '^content-security-policy:' "$WORK/headers" | cut -d: -f2- | tr -d '\r')
 script=$(echo "$csp" | tr ';' '\n' | sed 's/^ *//' | grep '^script-src')
@@ -182,6 +189,75 @@ expect 403 'reader cannot open People' -b "$READER" "$BASE/admin/people"
 expect 403 'reader cannot post to People' -b "$READER" -X POST -H "Origin: $BASE" \
 	--data "decision=block&id=1" "$BASE/admin/people"
 
+# ---------- recordings: upload, transcribe, review, save ----------
+node "$ROOT/scripts/fake-whisper-server.ts" >"$WORK/whisper" &
+WHISPER_PID=$!
+for _ in $(seq 50); do [ -s "$WORK/whisper" ] && break; sleep 0.1; done
+"$ENGINE" run -d --name "$WORKER" --network host -e PORT="$HEALTH_PORT" -e DATABASE_URL="$DB_URL" \
+	-e WHISPER_URL="$(cat "$WORK/whisper")" -v "$VOLUME:/data/recordings" "$IMAGE" \
+	node server/transcriber.js >/dev/null
+for _ in $(seq 30); do curl -sf "http://127.0.0.1:$HEALTH_PORT/healthz" >/dev/null && break; sleep 1; done
+expect 200 'transcriber is alive' "http://127.0.0.1:$HEALTH_PORT/healthz"
+expect 200 'transcriber is ready' "http://127.0.0.1:$HEALTH_PORT/readyz"
+
+{ printf '\x1a\x45\xdf\xa3'; head -c 3000000 /dev/zero; } >"$WORK/note.webm"
+{ printf '\x1a\x45\xdf\xa3'; head -c 26300000 /dev/zero; } >"$WORK/long.webm"
+printf 'not audio at all' >"$WORK/bad.webm"
+BOSS_ID=1
+send() { # jar file client-id [more curl options]
+	hit -b "$1" -X POST -H "Origin: $BASE" -H 'Content-Type: audio/webm' \
+		-H "x-owner: $BOSS_ID" -H "x-client-id: $3" -H 'x-seconds: 12' -H 'x-levels: 0123456789' \
+		-H "x-recorded-at: $(date -u +%FT%TZ)" --data-binary "@$2" "${@:4}" "$BASE/api/recordings"
+}
+CLIENT=0a1b2c3d-0000-4000-8000-000000000001
+[ "$(send "$BOSS" "$WORK/note.webm" $CLIENT)" = '200 ' ] || fail "upload of 3 MB: $(cat "$WORK/body")"
+ok 'a 3 MB upload passes the server body limit'
+REC=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).id)' "$WORK/body")
+[ "$(send "$BOSS" "$WORK/note.webm" $CLIENT)" = '200 ' ] && grep -q "$REC" "$WORK/body" ||
+	fail 'the repeated upload is another recording'
+ok 'the same upload again is the same recording'
+[[ $(send "$BOSS" "$WORK/long.webm" 0a1b2c3d-0000-4000-8000-000000000002 -m 60) == 413* ]] ||
+	fail 'over 25 MB was not refused with 413'
+ok 'over 25 MB -> 413'
+[[ $(send "$BOSS" "$WORK/bad.webm" 0a1b2c3d-0000-4000-8000-000000000003) == 415* ]] ||
+	fail 'a file that is not audio was not refused'
+ok 'not audio -> 415'
+[[ $(send "$READER" "$WORK/note.webm" 0a1b2c3d-0000-4000-8000-000000000004) == 409* ]] ||
+	fail 'another person could upload as the owner'
+ok "another person's session cannot upload as the owner -> 409"
+
+for _ in $(seq 30); do
+	[ "$(echo "SELECT state FROM recordings" | mysql_as app smoke-app)" = review ] && break
+	sleep 1
+done
+expect 200 'review page' -b "$BOSS" "$BASE/r/$REC"
+grep -q 'smoke test words' "$WORK/body" || fail 'no transcript on the review page'
+ok 'transcribed by the transcriber container'
+expect 206 'part of the audio' -b "$BOSS" -r 0-3 "$BASE/api/recordings/$REC/audio"
+secure_headers
+expect 404 'someone else: page' -b "$READER" "$BASE/r/$REC"
+expect 404 'someone else: audio' -b "$READER" "$BASE/api/recordings/$REC/audio"
+files() { "$ENGINE" exec "$NAME" find /data/recordings -type f | wc -l; }
+[ "$(files)" = 1 ] || fail "expected one audio file, found $(files)"
+expect "303 $BASE/?done=saved" 'save the text' -b "$BOSS" -X POST -H "Origin: $BASE" \
+	-H 'Accept: text/html' --data 'transcript=kept words' "$BASE/r/$REC?/save"
+[ "$(files)" = 0 ] || fail 'the audio is still there after saving'
+[ "$(echo 'SELECT state, transcript FROM recordings' | mysql_as app smoke-app)" = $'approved\tkept words' ] ||
+	fail 'the text was not kept'
+ok 'saved: text kept, audio gone'
+# from inside: on GitHub's runners `podman stop` cannot signal the container
+"$ENGINE" exec "$WORKER" sh -c 'kill -TERM 1'
+running() { "$ENGINE" inspect -f '{{.State.Running}}' "$WORKER"; }
+for _ in $(seq 20); do [ "$(running)" = false ] && break; sleep 0.5; done
+[ "$(running)" = false ] || fail 'the transcriber is still running after SIGTERM'
+[ "$("$ENGINE" inspect -f '{{.State.ExitCode}}' "$WORKER")" = 0 ] ||
+	fail 'the transcriber did not stop cleanly on SIGTERM'
+ok 'transcriber stops cleanly on SIGTERM'
+[ "$("$ENGINE" exec "$NAME" sh -c 'stat -c %U /data/recordings')" = node ] || fail 'volume owner'
+"$ENGINE" logs "$WORKER" 2>&1 | grep -E 'words|@example' && fail 'a transcript in the worker log'
+"$ENGINE" logs "$NAME" 2>&1 | grep -E 'kept words|smoke test words' && fail 'a transcript was logged'
+ok 'no transcripts in either log'
+
 decide block blocked
 expect "303 $BASE/login" 'the blocked session is cut off' -b "$READER" "$BASE/"
 sign_in reader@example.com "$READER"
@@ -242,8 +318,8 @@ ok 'HSTS for an https origin written in capitals'
 [ "$("$ENGINE" exec "$NAME" id -u)" != 0 ] || fail 'the app runs as root'
 ok 'runs as a non-root user'
 found=$("$ENGINE" exec "$NAME" sh -c \
-	'find /app -path /app/node_modules -prune -o -type f -print | grep -Ei "fake|spec|test-db" || true
-	 grep -rlE "startFakeOidc|fake-access-token" /app/build /app/server || true')
+	'find /app -path /app/node_modules -prune -o -type f -print | grep -Ei "fake|spec|test-db|tcp-proxy" || true
+	 grep -rlE "startFakeOidc|fake-access-token" /app/build /app/server /app/src || true')
 [ -z "$found" ] || fail "test code in the image: $found"
 ok 'no test code in the image'
 "$ENGINE" logs "$NAME" 2>&1 | grep -E '@example\.com|sb_session|local-test-secret' &&

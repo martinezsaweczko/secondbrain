@@ -3,7 +3,12 @@ import { cookieOptions } from '#lib/server/auth/cookies.ts';
 import { FLOW_COOKIE, FLOW_COOKIE_PATH, finishSignIn } from '#lib/server/auth/google.ts';
 import { googleClient, sessionCache } from '#lib/server/auth/index.ts';
 import { OidcError, type OidcFailure } from '#lib/server/auth/oidc.ts';
-import { sessionCookieName, SESSION_TTL_SECONDS } from '#lib/server/auth/session.ts';
+import {
+	sessionCookieName,
+	sessionCookieValue,
+	SESSION_TTL_SECONDS,
+	tokenFromCookie
+} from '#lib/server/auth/session.ts';
 import { createSession } from '#lib/server/auth/sessions.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
@@ -39,10 +44,11 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
 		);
 		const user = await signInGoogleUser(db(), identity, adminEmails);
 		const name = sessionCookieName(cookieSecure);
-		const token = await createSession(db(), user.id, cookies.get(name));
+		const replaced = tokenFromCookie(cookies.get(name), sessionSecret);
+		const token = await createSession(db(), user.id, replaced);
 		// the sign-in may have changed the row (ADMIN_EMAILS) and replaced a session
 		sessionCache.invalidate();
-		cookies.set(name, token, {
+		cookies.set(name, sessionCookieValue(token, sessionSecret), {
 			...cookieOptions(cookieSecure),
 			maxAge: SESSION_TTL_SECONDS
 		});

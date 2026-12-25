@@ -14,5 +14,6 @@ export const variables = defineEnvVars({
 	ADMIN_EMAILS: optional('Comma-separated emails that are approved admins at every sign-in.'),
 	GOOGLE_CLIENT_ID: optional('Google OAuth client id.'),
 	GOOGLE_CLIENT_SECRET: optional('Google OAuth client secret.'),
-	GOOGLE_ISSUER: optional('Local testing only: another OpenID issuer on this machine.')
+	GOOGLE_ISSUER: optional('Local testing only: another OpenID issuer on this machine.'),
+	RECORDINGS_DIR: optional('Where audio is kept until its transcript is saved.')
 });

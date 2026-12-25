@@ -29,6 +29,19 @@ apply_mode() {
 	echo "Sync mode confirmed: $MODE"
 }
 
+# Install the locked version once; again only when the lockfile changes.
+PROGRAM=/state/program
+if ! cmp -s /app/pnpm-lock.yaml "$PROGRAM/installed.yaml"; then
+	echo "Installing Obsidian Headless..."
+	mkdir -p "$PROGRAM"
+	cp /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml "$PROGRAM/"
+	(cd "$PROGRAM" && CI=true pnpm install --prod --frozen-lockfile --store-dir /tmp/pnpm-store --reporter=silent) || {
+		echo "Could not install Obsidian Headless. Is the network available?" >&2
+		exit 1
+	}
+	cp /app/pnpm-lock.yaml "$PROGRAM/installed.yaml"
+fi
+
 case "${1:-run}" in
 setup)
 	: "${SYNC_VAULT:?Set SYNC_VAULT to the name of the remote vault}"

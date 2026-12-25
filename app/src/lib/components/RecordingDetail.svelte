@@ -1,0 +1,198 @@
+<script lang="ts" module>
+	/** Edits not saved yet, so that looking at the list does not lose them. */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- read once, when a screen opens
+	const drafts = new Map<string, string>();
+</script>
+
+<script lang="ts">
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import { resolve } from '$app/paths';
+	import { untrack } from 'svelte';
+	import { duration } from '#lib/recording.ts';
+	import type { Detail } from '#lib/server/recordings/view.ts';
+	import { strings } from '#lib/strings.ts';
+	import Confirm from './Confirm.svelte';
+	import Icon from './Icon.svelte';
+	import LocalTime from './LocalTime.svelte';
+	import Player from './Player.svelte';
+	import VoicePage from './VoicePage.svelte';
+	import Writing from './Writing.svelte';
+
+	/** `home`: shown beside the list, which has the page's heading. */
+	let { open, home = false }: { open: Detail; home?: boolean } = $props();
+
+	const level = $derived(home ? 'h2' : 'h1');
+	const href = $derived(resolve('/(save)/r/[id]', { id: open.id }));
+	const audio = $derived(resolve('/api/recordings/[id]/audio', { id: open.id }));
+
+	let text = $state(untrack(() => drafts.get(open.id) ?? open.transcript));
+	let problem = $state('');
+	let sending = $state(false);
+	let confirming = $state(false);
+
+	/** Stays on the screen, text and all, when the request does not get through. */
+	const send: SubmitFunction = () => {
+		sending = true;
+		problem = '';
+		const id = open.id;
+		return async ({ result, update }) => {
+			sending = false;
+			confirming = false;
+			if (result.type === 'error') problem = strings.review.offline;
+			else if (result.type === 'failure') problem = String(result.data?.message ?? '');
+			else {
+				drafts.delete(id);
+				await update();
+			}
+		};
+	};
+
+	// counts on from what the server said, for as long as this is on screen
+	let ticked = $state(0);
+	$effect(() => {
+		void open.busyFor;
+		ticked = 0;
+		const timer = setInterval(() => ticked++, 1000);
+		return () => clearInterval(timer);
+	});
+
+	const reason = $derived(
+		strings.failed.reasons[
+			open.errorCode === 'rejected' || open.errorCode === 'timeout' || open.errorCode === 'missing'
+				? open.errorCode
+				: 'other'
+		]
+	);
+</script>
+
+<header class="top has-back">
+	<a class="iconbtn back" href={resolve('/(save)')} aria-label={strings.nav.back}>
+		<Icon name="back" size={24} />
+	</a>
+	<strong class="tabular-nums">
+		<LocalTime iso={open.recordedAt} time />, {duration(open.seconds)}
+	</strong>
+	<span class="grow"></span>
+	<span class="badge"><Icon name="mic" size={18} />{strings.dock.save}</span>
+</header>
+
+{#snippet heading(title: string)}
+	<svelte:element this={level} class="t1" tabindex="-1">{title}</svelte:element>
+{/snippet}
+
+{#snippet trouble()}
+	{#if problem}
+		<p class="rounded-[18px] bg-error-tint p-4 font-semibold text-error" role="alert">{problem}</p>
+	{/if}
+{/snippet}
+
+{#snippet discardButton()}
+	<button type="button" class="btn danger" onclick={() => (confirming = true)}>
+		{strings.review.discard}
+	</button>
+{/snippet}
+
+{#if open.state === 'review'}
+	<div class="main fill">
+		{@render heading(strings.review.title)}
+		{#if open.hasAudio}<Player src={audio} levels={open.levels} seconds={open.seconds} />{/if}
+		{#if open.errorCode === 'no-speech'}<p>{strings.review.noSpeech}</p>{/if}
+		{@render trouble()}
+		<label class="sr-only" for="transcript">{strings.review.label}</label>
+		<textarea
+			class="edit"
+			id="transcript"
+			name="transcript"
+			form="save"
+			autocomplete="off"
+			lang={open.language}
+			bind:value={text}
+			oninput={() => drafts.set(open.id, text)}></textarea>
+	</div>
+	<form class="bar" id="save" method="POST" action="{href}?/save" use:enhance={send}>
+		<p class="small soft" id="consequence">{strings.review.consequence}</p>
+		<button
+			type="submit"
+			class="btn save"
+			aria-describedby="consequence"
+			disabled={sending || !text.trim()}
+		>
+			{strings.review.save}
+		</button>
+		{@render discardButton()}
+	</form>
+{:else if open.state === 'failed'}
+	<div class="main stack">
+		<div class="alert">
+			<svelte:element this={level} class="t2" tabindex="-1">
+				<Icon name="alert" size={24} />{strings.failed.title}
+			</svelte:element>
+			<p>{reason} {strings.failed.kept}</p>
+		</div>
+		{#if open.hasAudio}<Player src={audio} levels={open.levels} seconds={open.seconds} />{/if}
+		{@render trouble()}
+	</div>
+	<div class="bar">
+		<form method="POST" action="{href}?/retry" use:enhance={send}>
+			<button type="submit" class="btn save wide" disabled={sending}>{strings.failed.retry}</button>
+		</form>
+		{@render discardButton()}
+	</div>
+{:else if open.state === 'approved'}
+	<div class="main stack">
+		{@render heading(strings.saved.title)}
+		<p>{strings.saved.text}</p>
+		<div class="said" lang={open.language}>{open.transcript}</div>
+	</div>
+{:else}
+	{@const t = strings.transcribing}
+	{@const busy = open.state === 'transcribing'}
+	<div class="main">
+		{@render heading(busy ? t.title : t.queuedTitle)}
+		<div class="mt-[18px] mb-3.5"><VoicePage levels={open.levels} /></div>
+		<ol class="steps">
+			<li>
+				<span><Icon name="check" size={22} /></span>
+				<div><strong>{t.uploaded}</strong></div>
+			</li>
+			{#if busy}
+				<li>
+					<span><Writing /></span>
+					<div>
+						<strong>{t.now}</strong>
+						<p class="soft small">{t.started(open.busyFor + ticked)}</p>
+					</div>
+				</li>
+			{:else}
+				<li class="later">
+					<span><Icon name="clock" /></span>
+					<div>{t.next}</div>
+				</li>
+			{/if}
+			<li class="later">
+				<span><Icon name="pencil" /></span>
+				<div>{t.yourTurn}</div>
+			</li>
+		</ol>
+		<p class="mt-2.5">{open.errorCode === 'waiting' ? t.serviceDown : t.away}</p>
+		<div class="mt-4">{@render trouble()}</div>
+		<div class="mt-2">
+			<button type="button" class="textbtn danger" onclick={() => (confirming = true)}>
+				{strings.review.discard}
+			</button>
+		</div>
+	</div>
+{/if}
+
+{#if open.state !== 'approved'}
+	<form id="discard" method="POST" action="{href}?/discard" use:enhance={send}></form>
+{/if}
+
+{#if confirming}
+	{@const c = strings.review.confirm}
+	<Confirm title={c.title} text={c.text} no={c.no} onno={() => (confirming = false)}>
+		{#snippet yes()}
+			<button type="submit" class="btn danger" form="discard" disabled={sending}>{c.yes}</button>
+		{/snippet}
+	</Confirm>
+{/if}

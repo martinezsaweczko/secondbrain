@@ -1,0 +1,156 @@
+/**
+ * The takes on this device that the server does not have yet, for the person signed in, and
+ * their upload. Module state: an upload goes on while the person moves between screens.
+ */
+import { invalidate } from '$app/navigation';
+import { resolve } from '$app/paths';
+import { thinLevels } from '#lib/recording.ts';
+import { strings } from '#lib/strings.ts';
+import { audioOf, putTake, removeTake, takesOf, type Take } from './device.ts';
+
+export interface LocalTake extends Take {
+	progress: number | null;
+	problem: string | null;
+}
+
+export const local = $state({
+	userId: null as number | null,
+	takes: [] as LocalTake[],
+	/** Read out and shown briefly. */
+	notice: { text: '', n: 0 }
+});
+
+/** The audio of this visit's takes, in case the device refused to store it. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
+const memory = new Map<string, Blob>();
+
+export const say = (text: string) => (local.notice = { text, n: local.notice.n + 1 });
+
+export const lockName = (kind: 'take' | 'upload', id: string) => `secondbrain-${kind}-${id}`;
+
+async function busyElsewhere(): Promise<Set<string>> {
+	const { held = [] } = (await navigator.locks?.query()) ?? {};
+	return new Set(held.map((lock) => lock.name!));
+}
+
+const find = (id: string) => local.takes.find((t) => t.id === id);
+const drop = (id: string) => (local.takes = local.takes.filter((t) => t.id !== id));
+
+/** Shows this person's takes, and nobody else's. */
+export async function openTakes(userId: number | null) {
+	if (local.userId === userId) return;
+	local.userId = userId;
+	local.takes = [];
+	if (userId === null) return;
+	try {
+		const [stored, busy] = [await takesOf(userId), await busyElsewhere()];
+		if (local.userId !== userId) return;
+		for (const take of stored) {
+			if (busy.has(lockName('take', take.id)) || busy.has(lockName('upload', take.id))) continue;
+			if (find(take.id)) continue;
+			// left as `recording` by a tab that is gone
+			const state = take.state === 'recording' ? 'interrupted' : take.state;
+			local.takes.push({ ...take, state, progress: null, problem: null });
+		}
+	} catch {
+		// no storage (a private window): nothing was kept
+	}
+}
+
+/** Takes the server turns out to have: the answer to an upload was lost on the way. */
+export async function forget(known: string[]) {
+	for (const take of local.takes.filter((t) => t.progress === null && known.includes(t.id))) {
+		drop(take.id);
+		await removeTake(take.id).catch(() => {});
+	}
+}
+
+export async function discardTake(id: string) {
+	drop(id);
+	memory.delete(id);
+	await removeTake(id).catch(() => {});
+}
+
+/** A finished take from the recorder. */
+export async function addTake(take: Take, audio: Blob) {
+	memory.set(take.id, audio);
+	await putTake(take).catch(() => {});
+	if (take.userId !== local.userId) return;
+	drop(take.id);
+	local.takes.unshift({ ...take, progress: null, problem: null });
+}
+
+/** Sends a take; also how an interrupted one is kept. */
+export async function upload(id: string) {
+	const take = find(id);
+	if (!take || take.progress !== null) return;
+	take.progress = 0;
+	take.problem = null;
+	take.state = 'ready';
+	const run = () => send(take);
+	// one tab at a time; the server would still store it once
+	await (navigator.locks ? navigator.locks.request(lockName('upload', id), run) : run());
+}
+
+async function send(take: LocalTake) {
+	const { id, userId, recordedAt, mime, seconds, levels, state } = take;
+	const stored = { id, userId, recordedAt, mime, seconds, levels, state };
+	try {
+		await putTake(stored).catch(() => {});
+		const audio = memory.get(take.id) ?? (await audioOf(take));
+		if (!audio.size) throw new Error('empty');
+		const status = await post(take, audio);
+		if (status !== 200) {
+			take.problem = problem(status);
+			return;
+		}
+		// show the server's copy before removing this one
+		await invalidate('app:recordings');
+		await discardTake(take.id);
+		say(strings.list.uploaded);
+	} catch {
+		take.problem = strings.list.problems.device;
+	} finally {
+		take.progress = null;
+	}
+}
+
+function problem(status: number) {
+	const t = strings.list.problems;
+	if (status === 0) return t.network;
+	if (status === 401) return t.signedOut;
+	if (status === 403 || status === 409) return t.otherAccount;
+	if (status === 413) return t.tooLarge;
+	if (status === 415) return t.notAudio;
+	return t.server;
+}
+
+/** XMLHttpRequest, because fetch cannot say how much of a body has gone. */
+function post(take: LocalTake, audio: Blob) {
+	return new Promise<number>((done) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open('POST', resolve('/api/recordings'));
+		xhr.setRequestHeader('content-type', take.mime.split(';')[0]);
+		xhr.setRequestHeader('x-owner', String(take.userId));
+		xhr.setRequestHeader('x-client-id', take.id);
+		xhr.setRequestHeader('x-seconds', String(Math.round(take.seconds)));
+		xhr.setRequestHeader('x-recorded-at', take.recordedAt);
+		xhr.setRequestHeader('x-levels', thinLevels(take.levels));
+		xhr.upload.onprogress = (e) => {
+			if (e.lengthComputable) take.progress = Math.round((e.loaded / e.total) * 100);
+		};
+		// a connection that stops moving: give up and offer to try again
+		let stall: ReturnType<typeof setTimeout>;
+		const watch = () => {
+			clearTimeout(stall);
+			stall = setTimeout(() => xhr.abort(), 60_000);
+		};
+		xhr.upload.addEventListener('progress', watch);
+		xhr.onloadend = () => {
+			clearTimeout(stall);
+			done(xhr.status);
+		};
+		watch();
+		xhr.send(audio);
+	});
+}

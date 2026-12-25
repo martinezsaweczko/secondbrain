@@ -3,7 +3,7 @@
 	import { strings } from '#lib/strings.ts';
 	import Icon from './Icon.svelte';
 
-	let { to, label }: { to: '/' | '/settings'; label: string } = $props();
+	let { to, label }: { to: '/(save)' | '/settings'; label: string } = $props();
 </script>
 
 <header class="top has-back">

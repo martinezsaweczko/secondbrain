@@ -2,7 +2,7 @@
 
 Press a big button, talk, and find the notes in Obsidian. Ask a question and get an answer from the notes already there.
 
-Work in progress: sign-in, the admin page, transcription and the vault download work. Recording is being built; notes and Ask come next. The design is in `docs/design.md`.
+Work in progress: you can record, get the text and correct it. Notes and Ask come next. The design is in `docs/design.md`.
 
 | Folder | What it is |
 |---|---|
@@ -15,11 +15,12 @@ Work in progress: sign-in, the admin page, transcription and the vault download 
 ## Run it locally
 
 ```
-podman compose up -d mysql
+podman compose up -d mysql whisper
 cd app
 cp .env.example .env   # then fill it in
 pnpm install
 pnpm dev
+pnpm transcriber       # in a second terminal
 ```
 
 Use pnpm, never npm.
@@ -33,4 +34,4 @@ git tag -a v0.2.0 -m "v0.2.0"
 git push origin v0.2.0
 ```
 
-The images are private: `ghcr.io/martinezsaweczko/secondbrain`, `secondbrain-whisper` and `secondbrain-sync`. Keep `secondbrain-sync` private, because Obsidian Headless has no open-source licence.
+The images are `ghcr.io/martinezsaweczko/secondbrain`, `secondbrain-whisper` and `secondbrain-sync`. Obsidian Headless has no open-source licence, so the sync image does not contain it; the container installs it on first start.

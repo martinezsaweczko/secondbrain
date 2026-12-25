@@ -13,5 +13,5 @@
 <main class="stack mx-auto max-w-[420px] px-6 pt-16">
 	<h1 class="t1" tabindex="-1">{title}</h1>
 	<p>{t.text}</p>
-	<a class="btn" href={resolve('/')}>{t.home}</a>
+	<a class="btn" href={resolve('/(save)')}>{t.home}</a>
 </main>

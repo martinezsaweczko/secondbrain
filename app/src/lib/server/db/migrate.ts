@@ -1,8 +1,15 @@
 /**
  * Applies /drizzle on one dedicated connection, under a MySQL named lock so that replicas take
- * turns. It reads Drizzle's journal and writes Drizzle's bookkeeping table. MySQL cannot roll
- * back DDL, so a statement that was applied but not recorded (an interrupted run) is accepted
- * the next time; that is why each migration after 0000 holds a single statement.
+ * turns. It reads Drizzle's journal and writes Drizzle's bookkeeping table.
+ *
+ * MySQL cannot roll back DDL, so a run can be interrupted between a statement and its record.
+ * Before each statement it notes, in a progress table, that this statement of this migration is
+ * starting. "It is there already" is accepted only for a statement with such a note; a note is
+ * removed when the server refuses the statement.
+ *
+ * Writing a migration: one statement each. A statement that changes data may run again after an
+ * interruption, so it must be safe to repeat. A statement that is known to be slow says so with
+ * a comment line, `-- migrate:timeout=900s`.
  */
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { createConnection, type RowDataPacket } from 'mysql2/promise';
@@ -22,7 +29,9 @@ export interface MigrationLimits {
 	/** Bookkeeping statements. */
 	controlMs: number;
 	lockWaitSeconds: number;
-	/** The whole attempt. A migration may rightly take far longer than a query. */
+	/** One migration statement, unless its file asks for more. */
+	statementMs: number;
+	/** The whole attempt, not counting statements that asked for their own time. */
 	attemptMs: number;
 }
 
@@ -30,6 +39,7 @@ const DEFAULTS: MigrationLimits = {
 	connectMs: 5000,
 	controlMs: 5000,
 	lockWaitSeconds: 10,
+	statementMs: 30_000,
 	attemptMs: 10 * 60_000
 };
 
@@ -44,6 +54,11 @@ const ALREADY_APPLIED = new Set([
 /** Lock names are server-wide, so this one carries the database. */
 const LOCK = `CONCAT('migrate:', LEFT(SHA2(DATABASE(), 256), 32))`;
 const TABLE = '__drizzle_migrations';
+const PROGRESS = '__migration_progress';
+const OWN_TIME = /^\s*--\s*migrate:timeout=(\d+)s\s*$/m;
+
+type SqlError = { code?: string; sqlState?: string; fatal?: boolean };
+const failure = (code: string, message: string) => Object.assign(new Error(message), { code });
 
 /** Apply every pending migration (idempotent). */
 export async function runMigrations(
@@ -51,9 +66,12 @@ export async function runMigrations(
 	folder = migrationsFolder(),
 	limits: Partial<MigrationLimits> = {}
 ): Promise<void> {
-	const { connectMs, controlMs, lockWaitSeconds, attemptMs } = { ...DEFAULTS, ...limits };
+	const { connectMs, controlMs, lockWaitSeconds, statementMs, attemptMs } = {
+		...DEFAULTS,
+		...limits
+	};
 	const migrations = readMigrationFiles({ migrationsFolder: folder });
-	const deadline = Date.now() + attemptMs;
+	let deadline = Date.now() + attemptMs;
 	const connection = await createConnection({ uri: url, connectTimeout: connectMs });
 
 	const run = async (sql: string, params: unknown[] = [], ms = controlMs) => {
@@ -73,25 +91,56 @@ export async function runMigrations(
 			lockWaitSeconds * 1000 + controlMs
 		);
 		if (lock.held !== 1) {
-			throw Object.assign(new Error('another process is migrating'), { code: 'MIGRATION_LOCKED' });
+			throw failure('MIGRATION_LOCKED', 'another process is migrating');
 		}
 		await run(
 			`CREATE TABLE IF NOT EXISTS ${TABLE} (id serial primary key, hash text not null, created_at bigint)`
 		);
-		const [last] = await run(`SELECT created_at FROM ${TABLE} ORDER BY created_at DESC LIMIT 1`);
-		for (const migration of migrations) {
-			if (last && Number(last.created_at) >= migration.folderMillis) continue;
-			for (const statement of migration.sql) {
+		await run(
+			`CREATE TABLE IF NOT EXISTS ${PROGRESS} (hash char(64) not null, statement int not null,
+			 primary key (hash, statement))`
+		);
+		// the whole list, not just the newest: a migration merged late must not be skipped
+		const rows = await run(`SELECT created_at FROM ${TABLE}`);
+		const done = new Set(rows.map((row) => Number(row.created_at)));
+		const applied = migrations.map((m) => done.has(m.folderMillis));
+		const gap = applied.indexOf(false);
+		if (gap !== -1 && applied.indexOf(true, gap) !== -1) {
+			throw failure(
+				'MIGRATION_MISSING',
+				`migration number ${gap} of the journal was never applied, but a later one was. ` +
+					'Generate it again so that it comes last.'
+			);
+		}
+
+		for (const [index, migration] of migrations.entries()) {
+			if (applied[index]) continue;
+			for (const [n, statement] of migration.sql.entries()) {
+				const key = [migration.hash, n];
+				const [begun] = await run(
+					`SELECT 1 FROM ${PROGRESS} WHERE hash = ? AND statement = ?`,
+					key
+				);
+				if (!begun) await run(`INSERT INTO ${PROGRESS} (hash, statement) VALUES (?, ?)`, key);
+				const own = Number(OWN_TIME.exec(statement)?.[1] ?? 0) * 1000;
+				deadline += own;
 				try {
-					await run(statement, [], attemptMs);
+					await run(statement, [], own || statementMs);
 				} catch (err) {
-					if (!ALREADY_APPLIED.has((err as { code?: string }).code ?? '')) throw err;
+					const { code = '', sqlState, fatal } = err as SqlError;
+					if (begun && ALREADY_APPLIED.has(code)) continue;
+					// the server refused it, so it did not happen; after anything else it may have
+					if (!begun && sqlState && !fatal) {
+						await run(`DELETE FROM ${PROGRESS} WHERE hash = ? AND statement = ?`, key);
+					}
+					throw err;
 				}
 			}
 			await run(`INSERT INTO ${TABLE} (hash, created_at) VALUES (?, ?)`, [
 				migration.hash,
 				migration.folderMillis
 			]);
+			await run(`DELETE FROM ${PROGRESS} WHERE hash = ?`, [migration.hash]);
 		}
 		await run(`SELECT RELEASE_LOCK(${LOCK})`);
 		await within(connection.end(), controlMs);

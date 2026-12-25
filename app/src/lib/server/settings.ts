@@ -14,6 +14,7 @@ export interface Env {
 	GOOGLE_CLIENT_ID?: string;
 	GOOGLE_CLIENT_SECRET?: string;
 	GOOGLE_ISSUER?: string;
+	RECORDINGS_DIR?: string;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -52,6 +53,8 @@ export function readSettings(env: Env, dev: boolean) {
 	const { GOOGLE_CLIENT_ID: clientId, GOOGLE_CLIENT_SECRET: clientSecret } = env;
 	return {
 		databaseUrl: env.DATABASE_URL,
+		/** Shared with the transcriber. The default is for `pnpm dev`; the image sets its own. */
+		recordingsDir: env.RECORDINGS_DIR || '.recordings',
 		publicOrigin: origin.origin,
 		sessionSecret: secret,
 		cookieSecure: cookieSecure(env.COOKIE_SECURE, dev),

@@ -28,10 +28,11 @@ export function createTtlCache<K, T>({
 			const value = load(id);
 			const entry = { value, expires: t + ttlMs };
 			entries.set(id, entry);
-			// a failed load is not cached
-			value.catch(() => {
+			// neither a failed load nor "not found" is cached: they must not push out real entries
+			const forget = () => {
 				if (entries.get(id) === entry) entries.delete(id);
-			});
+			};
+			value.then((found) => found === null && forget(), forget);
 			return value;
 		},
 		/** Forget one entry, or all of them. */

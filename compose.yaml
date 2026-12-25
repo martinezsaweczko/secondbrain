@@ -53,8 +53,27 @@ services:
     environment:
       DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
       PUBLIC_ORIGIN: http://localhost:3000
+    volumes:
+      - recordings:/data/recordings
     ports:
       - "127.0.0.1:3000:3000"
+
+  # Sends recordings to Whisper. The app's image with another command, sharing its audio folder.
+  # It uses the same database as `pnpm dev` but not the same folder: run one or the other.
+  transcriber:
+    image: localhost/secondbrain-app
+    container_name: secondbrain-transcriber
+    command: ["node", "server/transcriber.js"]
+    depends_on:
+      mysql:
+        condition: service_healthy
+      whisper:
+        condition: service_started
+    environment:
+      DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
+      WHISPER_URL: http://whisper:8000
+    volumes:
+      - recordings:/data/recordings
 
   # A copy of the Obsidian vault. Only starts when asked for: podman compose --profile vault up sync
   # Never mount a folder that the desktop app also syncs.
@@ -78,6 +97,8 @@ volumes:
     name: secondbrain-whisper-models
   mysql-data:
     name: secondbrain-mysql-data
+  recordings:
+    name: secondbrain-recordings
   vault:
     name: secondbrain-vault
   sync-state:

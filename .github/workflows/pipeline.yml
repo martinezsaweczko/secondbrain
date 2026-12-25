@@ -118,11 +118,11 @@ jobs:
       - name: Check Whisper's libraries load
         if: matrix.folder == 'whisper'
         run: podman run --rm --network none "$LOCAL" python -c "import faster_whisper, fastapi, uvicorn, av; print('ok')"
-      - name: Check sync refuses to run before it is set up
+      - name: Check sync installs Obsidian Headless, then refuses to run before it is set up
         if: matrix.folder == 'sync'
         run: |
           status=0
-          podman run --rm --network none "$LOCAL" || status=$?
+          podman run --rm "$LOCAL" || status=$?
           [ "$status" -eq 3 ]
 
       - name: Publish

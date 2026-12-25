@@ -13,7 +13,7 @@
 <PageHead title={t.title} />
 
 <Shell>
-	{#snippet header()}<BackBar to="/" label={strings.nav.home} />{/snippet}
+	{#snippet header()}<BackBar to="/(save)" label={strings.nav.home} />{/snippet}
 	<h1 class="t1" tabindex="-1">{t.title}</h1>
 
 	{#if data.waiting !== null}

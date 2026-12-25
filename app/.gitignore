@@ -5,3 +5,5 @@ build
 .env.*
 !.env.example
 .prod
+# recordings made with `pnpm dev`
+.recordings
