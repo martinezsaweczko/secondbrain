@@ -3,10 +3,10 @@
  * and filters by it, admins included: someone else's recording does not exist.
  */
 import { randomUUID } from 'node:crypto';
-import { and, desc, eq, gt, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
-import { MAX_AUDIO_BYTES, UUID } from '../../recording.ts';
+import { and, count, desc, eq, gt, inArray, isNotNull, ne, or, sql } from 'drizzle-orm';
+import { MAX_AUDIO_BYTES, MAX_PENDING, UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
-import { recordings, type RecordingRow } from '../db/schema.ts';
+import { recordings, users, type RecordingRow } from '../db/schema.ts';
 import { receive, removeAudio } from './files.ts';
 
 /** How far back "Saved today" and the phone's clean-up look. The phone knows what today is. */
@@ -35,37 +35,100 @@ async function byClientId(db: Db, userId: number, clientId: string) {
 	return row;
 }
 
+export class Refused extends Error {
+	readonly reason: 'not-approved' | 'too-many';
+	constructor(reason: 'not-approved' | 'too-many') {
+		super(reason);
+		this.reason = reason;
+	}
+}
+
+/** Did the database answer with a refusal, so that the statement certainly did not happen? */
+const saidNo = (err: unknown) => {
+	const e = (err as { cause?: unknown }).cause ?? err;
+	const { sqlState, fatal } = e as { sqlState?: string; fatal?: boolean };
+	return !!sqlState && !fatal;
+};
+
 /** Stores an upload once: sent again, it answers with the recording it already made. */
 export async function store(db: Db, dir: string, userId: number, upload: Upload): Promise<string> {
 	const known = await byClientId(db, userId, upload.clientId);
 	if (known) return known.id;
 
-	// named after the client's random id, so a retry after a crash writes over the same file
-	const pending = await receive(dir, userId, upload.clientId, upload.body, MAX_AUDIO_BYTES);
-	const id = randomUUID();
-	try {
-		await pending.keep();
-		const now = new Date();
-		await db.insert(recordings).values({
-			id,
-			userId,
-			clientId: upload.clientId,
-			audioFile: pending.file,
-			levels: upload.levels,
-			seconds: upload.seconds,
-			recordedAt: upload.recordedAt,
-			createdAt: now,
-			updatedAt: now
-		});
-		return id;
-	} catch (err) {
+	const pending = await receive(dir, userId, upload.body, MAX_AUDIO_BYTES);
+	const discardCopy = async () => {
 		await pending.drop();
-		// the same upload arrived twice at once, and the other one got there first
-		const first = await byClientId(db, userId, upload.clientId);
-		if (!first) throw err;
-		// it is already approved or discarded: the file just written again must not stay
-		if (first.audioFile !== pending.file) await removeAudio(dir, pending.file);
-		return first.id;
+		await removeAudio(dir, pending.file);
+	};
+	const id = randomUUID();
+	let committing = false;
+	try {
+		const first = await db.transaction(async (tx) => {
+			// the person's row, locked: they cannot be blocked, and their uploads take turns
+			const [user] = await tx
+				.select({ status: users.status })
+				.from(users)
+				.where(eq(users.id, userId))
+				.for('update');
+			if (user?.status !== 'approved') throw new Refused('not-approved');
+			// the same upload sent twice, and the other one got here first
+			const [twin] = await tx
+				.select({ id: recordings.id })
+				.from(recordings)
+				.where(and(eq(recordings.userId, userId), eq(recordings.clientId, upload.clientId)))
+				.for('update');
+			if (twin) return twin.id;
+			const [{ waiting }] = await tx
+				.select({ waiting: count() })
+				.from(recordings)
+				.where(
+					and(
+						eq(recordings.userId, userId),
+						inArray(recordings.state, ['uploaded', 'transcribing', 'failed'])
+					)
+				);
+			if (waiting >= MAX_PENDING) throw new Refused('too-many');
+
+			await pending.keep();
+			const now = new Date();
+			await tx.insert(recordings).values({
+				id,
+				userId,
+				clientId: upload.clientId,
+				audioFile: pending.file,
+				levels: upload.levels,
+				seconds: upload.seconds,
+				recordedAt: upload.recordedAt,
+				createdAt: now,
+				updatedAt: now
+			});
+			committing = true;
+			return null;
+		});
+		if (first === null) return id;
+		// it may be approved or discarded by now: the file just received must not stay
+		await discardCopy();
+		return first;
+	} catch (err) {
+		if (err instanceof Refused) {
+			await discardCopy();
+			throw err;
+		}
+		let row: Awaited<ReturnType<typeof byClientId>>;
+		try {
+			row = await byClientId(db, userId, upload.clientId);
+		} catch {
+			// no telling whether the row is there: the sweep decides later
+			await pending.drop();
+			throw err;
+		}
+		if (row) {
+			if (row.audioFile !== pending.file) await discardCopy();
+			return row.id;
+		}
+		// a commit whose answer was lost may still land; anything else did not happen
+		if (!committing || saidNo(err)) await discardCopy();
+		throw err;
 	}
 }
 

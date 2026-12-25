@@ -80,8 +80,48 @@ export async function addTake(take: Take, audio: Blob) {
 	local.takes.unshift({ ...take, progress: null, problem: null });
 }
 
+/** This person's recordings that only this device has, except one another tab is making. */
+export async function unsentTakes(userId: number): Promise<Take[]> {
+	const stored = await takesOf(userId).catch(() => []);
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local to this call
+	const all = new Map(stored.map((take) => [take.id, take]));
+	// one the device refused to store is in memory only
+	for (const take of local.takes) if (take.userId === userId) all.set(take.id, take);
+	const busy = await busyElsewhere();
+	return [...all.values()].filter((take) => !busy.has(lockName('take', take.id)));
+}
+
+/** Tries to upload them all. Returns how many are still only here. */
+export async function sendAll(userId: number): Promise<number> {
+	for (const take of await unsentTakes(userId)) {
+		if (local.userId !== userId) break;
+		if (!find(take.id)) local.takes.push({ ...take, progress: null, problem: null });
+		await upload(take.id);
+	}
+	return (await unsentTakes(userId)).length;
+}
+
+/** Deletes them, after the person chose to. Returns how many the device would not delete. */
+export async function deleteAll(userId: number): Promise<number> {
+	for (const take of await unsentTakes(userId)) await discardTake(take.id);
+	return (await unsentTakes(userId)).length;
+}
+
+/** Uploads under way, so that asking again waits for the same one. */
+// eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
+const sending = new Map<string, Promise<void>>();
+
 /** Sends a take; also how an interrupted one is kept. */
-export async function upload(id: string) {
+export function upload(id: string): Promise<void> {
+	let going = sending.get(id);
+	if (!going) {
+		going = start(id).finally(() => sending.delete(id));
+		sending.set(id, going);
+	}
+	return going;
+}
+
+async function start(id: string) {
 	const take = find(id);
 	if (!take || take.progress !== null) return;
 	take.progress = 0;
@@ -122,6 +162,7 @@ function problem(status: number) {
 	if (status === 403 || status === 409) return t.otherAccount;
 	if (status === 413) return t.tooLarge;
 	if (status === 415) return t.notAudio;
+	if (status === 429) return t.tooMany;
 	return t.server;
 }
 

@@ -3,6 +3,7 @@
 	import { resolve } from '$app/paths';
 	import { strings } from '#lib/strings.ts';
 	import Brand from './Brand.svelte';
+	import SignOut from './SignOut.svelte';
 	import VoiceArt from './VoiceArt.svelte';
 
 	/** The notice for someone who is signed in but not let in: the voice page as silence. */
@@ -36,11 +37,11 @@
 		</div>
 		<div class="mt-[22px]">
 			{@render children?.()}
-			<form method="POST" action={resolve('/logout')}>
+			<SignOut action={resolve('/logout')}>
 				<button type="submit" class={children ? 'textbtn mt-2.5' : 'btn wide'}>
 					{strings.settings.signOut}
 				</button>
-			</form>
+			</SignOut>
 		</div>
 	</main>
 </div>

@@ -1,6 +1,7 @@
 /** The transcriber: one job at a time, from the queue to Whisper and back. */
 import { stat } from 'node:fs/promises';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { DEFAULT_MAX_MINUTES } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { audioPath } from './files.ts';
 import * as queue from './queue.ts';
@@ -12,6 +13,8 @@ export interface WorkerOptions {
 	whisperUrl: string;
 	signal: AbortSignal;
 	leaseSeconds?: number;
+	/** The longest recording Whisper accepts, which bounds how long it is waited for. */
+	maxMinutes?: number;
 	/** Pause when there is nothing to do, or nothing to do it with. */
 	idleMs?: number;
 	/** Called whenever the worker shows it is alive. */
@@ -52,7 +55,8 @@ export async function run(job: queue.Job, options: WorkerOptions): Promise<void>
 			options.whisperUrl,
 			file,
 			job.seconds,
-			AbortSignal.any([signal, lost.signal])
+			AbortSignal.any([signal, lost.signal]),
+			(options.maxMinutes ?? DEFAULT_MAX_MINUTES) * 60
 		);
 		const kept = await queue.complete(db, job, heard);
 		const took = Math.round((Date.now() - started) / 1000);
@@ -63,7 +67,7 @@ export async function run(job: queue.Job, options: WorkerOptions): Promise<void>
 		if (!(err instanceof WhisperError)) throw err;
 		console.warn(`[transcriber] ${job.id}: ${err.kind} (attempt ${job.attempts})`);
 		if (err.kind === 'unavailable') await queue.release(db, job, 15, 'waiting');
-		else await queue.fail(db, job, err.kind, err.kind === 'rejected');
+		else await queue.fail(db, job, err.kind, err.kind === 'rejected' || err.kind === 'too-long');
 	} finally {
 		clearInterval(renewal);
 	}

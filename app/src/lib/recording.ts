@@ -7,6 +7,35 @@ export const STOP_AT_BYTES = 24 * 1024 * 1024;
 /** Loudness digits kept with a recording: ten a second, thinned beyond ten minutes. */
 export const MAX_LEVELS = 6000;
 export const MAX_TRANSCRIPT = 200_000;
+/** Recordings of one person that are not text yet: waiting, being transcribed or failed. */
+export const MAX_PENDING = 50;
+/** The longest recording, unless MAX_AUDIO_MINUTES says otherwise. Whisper refuses longer. */
+export const DEFAULT_MAX_MINUTES = 60;
+
+export function maxMinutes(value: string | undefined): number {
+	if (!value) return DEFAULT_MAX_MINUTES;
+	const minutes = Number(value);
+	if (!Number.isInteger(minutes) || minutes < 1) {
+		throw new Error('MAX_AUDIO_MINUTES must be a whole number of minutes, 1 or more.');
+	}
+	return minutes;
+}
+
+/**
+ * Where a recording stands against the longest it may be. The phone stops a little early: what
+ * Whisper counts after decoding can run slightly over what the clock said.
+ */
+export function lengthLimit(seconds: number, maxMinutes: number): 'stop' | 'soon' | null {
+	const left = maxMinutes * 60 - 10 - seconds;
+	if (left <= 0) return 'stop';
+	return left <= Math.min(300, maxMinutes * 12) ? 'soon' : null;
+}
+
+/** Cut to what can be saved. */
+export const fitTranscript = (text: string) =>
+	text.length <= MAX_TRANSCRIPT
+		? { text, cut: false }
+		: { text: text.slice(0, MAX_TRANSCRIPT).toWellFormed(), cut: true };
 
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 

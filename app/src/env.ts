@@ -15,5 +15,6 @@ export const variables = defineEnvVars({
 	GOOGLE_CLIENT_ID: optional('Google OAuth client id.'),
 	GOOGLE_CLIENT_SECRET: optional('Google OAuth client secret.'),
 	GOOGLE_ISSUER: optional('Local testing only: another OpenID issuer on this machine.'),
-	RECORDINGS_DIR: optional('Where audio is kept until its transcript is saved.')
+	RECORDINGS_DIR: optional('Where audio is kept until its transcript is saved.'),
+	MAX_AUDIO_MINUTES: optional('Longest recording, 60 unless set. Keep equal to Whisper’s.')
 });

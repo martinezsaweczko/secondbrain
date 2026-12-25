@@ -4,7 +4,7 @@ import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
 import { UploadError } from '#lib/server/recordings/files.ts';
 import { requireUser } from '#lib/server/recordings/guard.ts';
-import { list, store } from '#lib/server/recordings/repo.ts';
+import { list, Refused, store } from '#lib/server/recordings/repo.ts';
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 
@@ -38,6 +38,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		return json({ id });
 	} catch (err) {
 		if (err instanceof UploadError) error(STATUS[err.reason], 'Not accepted');
+		if (err instanceof Refused) {
+			if (err.reason === 'too-many') error(429, 'Too many recordings waiting');
+			error(403, 'Forbidden');
+		}
 		// code only: a database error quotes its values
 		const e = err as { code?: string; cause?: { code?: string }; status?: number; name?: string };
 		if (e.status === 413) error(413, 'Too large');

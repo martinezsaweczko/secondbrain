@@ -18,7 +18,8 @@ import {
 	sessionCookieValue,
 	tokenFromCookie
 } from '../lib/server/auth/session.ts';
-import { closeDb } from '../lib/server/db/app.ts';
+import { MAX_PENDING } from '../lib/recording.ts';
+import { closeDb, db } from '../lib/server/db/app.ts';
 import { recordings, sessions, users } from '../lib/server/db/schema.ts';
 import { createTestDb, type TestDb } from '../lib/server/db/test-db.ts';
 import type { Settings } from '../lib/server/settings.ts';
@@ -52,6 +53,7 @@ beforeAll(async () => {
 	state.settings = {
 		databaseUrl: t.url,
 		recordingsDir: mkdtempSync(path.join(tmpdir(), 'sb-app-')),
+		maxMinutes: 60,
 		publicOrigin: ORIGIN,
 		sessionSecret: SECRET,
 		cookieSecure: true,
@@ -225,6 +227,10 @@ describe('hook', () => {
 			expect(response.headers.get('x-frame-options')).toBe('DENY');
 			expect(response.headers.get('cache-control')).toBe('no-store');
 			expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+			// the microphone for this site only, and nothing else
+			expect(response.headers.get('permissions-policy')).toBe(
+				'camera=(), geolocation=(), microphone=(self)'
+			);
 			expect(response.headers.get('strict-transport-security')).toBeNull();
 		}
 		state.settings.publicOrigin = 'https://brain.example.com';
@@ -763,6 +769,21 @@ describe('recordings', () => {
 		}
 	});
 
+	it('answers 429 once 50 recordings wait, so the phone keeps the next', async () => {
+		const ana = await person('ana@example.com');
+		await t.db.insert(recordings).values(
+			Array.from({ length: MAX_PENDING }, () => ({
+				id: randomUUID(),
+				userId: ana.id,
+				clientId: randomUUID(),
+				recordedAt: new Date(),
+				createdAt: new Date(),
+				updatedAt: new Date()
+			}))
+		);
+		expect((await send(ana.cookies, ana.id)).status).toBe(429);
+	});
+
 	it('serves a part of the audio, as iPhones ask for it', async () => {
 		const ana = await person('ana@example.com');
 		const { id } = await send(ana.cookies, ana.id);
@@ -804,6 +825,30 @@ describe('made-up cookies', () => {
 		await redirected(() => logout.POST(event('/logout', { cookies, method: 'POST' }) as never));
 		expect(lookup).not.toHaveBeenCalled();
 		lookup.mockRestore();
+	});
+
+	it('once signed out, are remembered as such and cost no more queries', async () => {
+		const { cookies } = await signIn('gone@example.com');
+		const value = cookies.values.get(SESSION_COOKIE)!;
+		await redirected(() => logout.POST(event('/logout', { cookies, method: 'POST' }) as never));
+		const copy = () => jar({ [SESSION_COOKIE]: value });
+		expect((await visit('/settings', { cookies: copy() })).reached).toBe(false);
+
+		const reads = vi.spyOn(db(), 'select');
+		const writes = vi.spyOn(db(), 'delete');
+		for (let i = 0; i < 5; i++) {
+			expect((await visit('/settings', { cookies: copy() })).reached).toBe(false);
+			await redirected(() =>
+				logout.POST(event('/logout', { cookies: copy(), method: 'POST' }) as never)
+			);
+		}
+		expect(reads).not.toHaveBeenCalled();
+		expect(writes).not.toHaveBeenCalled();
+		reads.mockRestore();
+		writes.mockRestore();
+		// signing in again is not held up by it
+		const again = await signIn('gone@example.com');
+		expect((await visit('/pending', { cookies: again.cookies })).reached).toBe(true);
 	});
 
 	it('are what a signed one is not', async () => {

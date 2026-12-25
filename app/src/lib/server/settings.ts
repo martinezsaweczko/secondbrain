@@ -2,6 +2,7 @@
  * Environment values turned into settings, failing on anything unsafe or missing. Pure, so the
  * rules can be tested.
  */
+import { maxMinutes } from '../recording.ts';
 import { parseAdminEmails } from './auth/accounts.ts';
 import { GOOGLE_ISSUER } from './auth/oidc.ts';
 
@@ -15,6 +16,7 @@ export interface Env {
 	GOOGLE_CLIENT_SECRET?: string;
 	GOOGLE_ISSUER?: string;
 	RECORDINGS_DIR?: string;
+	MAX_AUDIO_MINUTES?: string;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -55,6 +57,7 @@ export function readSettings(env: Env, dev: boolean) {
 		databaseUrl: env.DATABASE_URL,
 		/** Shared with the transcriber. The default is for `pnpm dev`; the image sets its own. */
 		recordingsDir: env.RECORDINGS_DIR || '.recordings',
+		maxMinutes: maxMinutes(env.MAX_AUDIO_MINUTES),
 		publicOrigin: origin.origin,
 		sessionSecret: secret,
 		cookieSecure: cookieSecure(env.COOKIE_SECURE, dev),

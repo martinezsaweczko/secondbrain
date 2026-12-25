@@ -1,7 +1,7 @@
 /** The microphone: one recording at a time, written to the device in pieces as it goes. */
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { STOP_AT_BYTES } from '#lib/recording.ts';
+import { DEFAULT_MAX_MINUTES, lengthLimit, STOP_AT_BYTES } from '#lib/recording.ts';
 import { strings } from '#lib/strings.ts';
 import { putPiece, putTake, removeTake, type Take } from './device.ts';
 import { addTake, lockName, say, upload } from './takes.svelte.ts';
@@ -17,6 +17,10 @@ export const recorder = $state({
 	phase: 'idle' as 'idle' | 'starting' | 'recording' | 'paused',
 	seconds: 0,
 	levels: '',
+	/** The server's MAX_AUDIO_MINUTES; the recording stops just before it. */
+	maxMinutes: DEFAULT_MAX_MINUTES,
+	/** Near that length. */
+	soon: false,
 	/** What takes the place of the open recording: a failure, or a take that was cut short. */
 	screen: null as null | { kind: Problem } | { kind: 'interrupted'; id: string },
 	/** True when the device would not store the audio: closing the page would lose it. */
@@ -124,6 +128,7 @@ export async function start(userId: number) {
 	session = s;
 	recorder.seconds = 0;
 	recorder.levels = '';
+	recorder.soon = false;
 	recorder.unsaved = false;
 	store(s, () => putTake({ ...s.take }));
 
@@ -139,6 +144,8 @@ export async function start(userId: number) {
 			await putTake(snapshot);
 		});
 		if (s.bytes >= STOP_AT_BYTES) void finish('full');
+		// also here: a background tab's timer is slowed, its pieces still arrive
+		else keepWithin(s.take.seconds);
 	};
 	media.onerror = () => void finish('interrupted');
 	media.start(1000);
@@ -162,6 +169,13 @@ function sample(s: Session, analyser: AnalyserNode, samples: Float32Array<ArrayB
 	// by the clock, not by the ticks: a background tab is slowed to one a second
 	const due = Math.floor(seconds * 10);
 	if (due > recorder.levels.length) recorder.levels += digit.repeat(due - recorder.levels.length);
+	keepWithin(seconds);
+}
+
+function keepWithin(seconds: number) {
+	const limit = lengthLimit(seconds, recorder.maxMinutes);
+	recorder.soon = limit === 'soon';
+	if (limit === 'stop') void finish('full');
 }
 
 /** What ends a recording without the person asking, and keeps the screen on. */
@@ -256,7 +270,9 @@ async function finish(why: 'user' | 'interrupted' | 'full' | 'cancel') {
 	}
 	if (why === 'interrupted') recorder.screen = { kind: 'interrupted', id: s.take.id };
 	else {
-		if (why === 'full') say(strings.recording.full);
-		void upload(s.take.id);
+		const full = why === 'full';
+		if (full) say(strings.recording.full);
+		// again afterwards: "Uploaded." would otherwise be all that is left of why it stopped
+		void upload(s.take.id).then(() => full && say(strings.recording.full));
 	}
 }

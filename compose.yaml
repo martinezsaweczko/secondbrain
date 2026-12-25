@@ -12,6 +12,7 @@ services:
       WHISPER_MODEL: ${WHISPER_MODEL:-large-v3-turbo}
       WHISPER_THREADS: ${WHISPER_THREADS:-4}
       WHISPER_LANGUAGES: en,es
+      MAX_AUDIO_MINUTES: ${MAX_AUDIO_MINUTES:-60}
     ports:
       - "127.0.0.1:8000:8000"
     volumes:
@@ -53,6 +54,7 @@ services:
     environment:
       DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
       PUBLIC_ORIGIN: http://localhost:3000
+      MAX_AUDIO_MINUTES: ${MAX_AUDIO_MINUTES:-60}
     volumes:
       - recordings:/data/recordings
     ports:
@@ -72,6 +74,7 @@ services:
     environment:
       DATABASE_URL: mysql://secondbrain:local-dev-only@mysql:3306/secondbrain?allowPublicKeyRetrieval=true
       WHISPER_URL: http://whisper:8000
+      MAX_AUDIO_MINUTES: ${MAX_AUDIO_MINUTES:-60}
     volumes:
       - recordings:/data/recordings
 

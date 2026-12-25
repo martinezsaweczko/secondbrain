@@ -32,6 +32,9 @@
 	<h1 class="head" tabindex="-1" {@attach focus}><Icon name="mic" size={22} />{t.label}</h1>
 	<p class="time" role="timer">{time}</p>
 	<p class="small" role="status">{heard}</p>
+	<p class="small font-bold" role="status">
+		{#if recorder.soon}{t.stopsAt(duration(recorder.maxMinutes * 60 - 10))}{/if}
+	</p>
 	<div class="page"><VoicePage levels={recorder.levels} rowHeight={38} follow /></div>
 	<p class="keep">
 		<Icon name="phone" size={22} />

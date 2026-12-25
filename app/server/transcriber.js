@@ -6,7 +6,8 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 
 // variables keep these out of type checking of the web app's build
-const [{ createDb }, { reason, work }] = await Promise.all([
+const [{ maxMinutes }, { createDb }, { reason, work }] = await Promise.all([
+	import('../src/lib/recording.ts'),
 	import('../src/lib/server/db/index.ts'),
 	import('../src/lib/server/recordings/worker.ts')
 ]);
@@ -50,6 +51,7 @@ try {
 		db,
 		recordingsDir: path.resolve(env.RECORDINGS_DIR || '.recordings'),
 		whisperUrl: env.WHISPER_URL || 'http://127.0.0.1:8000',
+		maxMinutes: maxMinutes(env.MAX_AUDIO_MINUTES),
 		signal: stop.signal,
 		beat: () => (beat = Date.now())
 	});

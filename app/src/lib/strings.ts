@@ -73,6 +73,7 @@ export const strings = {
 			yes: 'Discard',
 			no: 'Keep recording'
 		}),
+		stopsAt: (time: string) => `Nearly the longest a note can be. It stops by itself at ${time}.`,
 		nothing: 'Nothing was recorded.',
 		full: 'Stopped: this note reached the longest it can be. The rest wasn’t recorded.',
 		stoppedAt: (time: string) => `Recording stopped at ${time}`,
@@ -140,6 +141,8 @@ export const strings = {
 			tooLarge: 'The recording is too long for the server.',
 			notAudio: 'The server couldn’t recognise it as audio.',
 			server: 'The server couldn’t store it just now.',
+			tooMany:
+				'You have too many recordings waiting to be transcribed. Send this one when some are done.',
 			device: 'This device couldn’t read the recording back.'
 		}
 	},
@@ -151,6 +154,7 @@ export const strings = {
 		save: 'Save text',
 		discard: 'Discard…',
 		noSpeech: 'No words were heard. Listen, then type them or discard the recording.',
+		cut: 'This text was too long, so its end was cut off. Saving deletes the audio, and the rest with it.',
 		empty: 'There’s no text to save.',
 		tooLong: 'That text is too long to save.',
 		changed: 'This recording changed in the meantime. Go back and open it again.',
@@ -188,6 +192,8 @@ export const strings = {
 			rejected: 'The audio couldn’t be read.',
 			timeout: 'It took too long.',
 			missing: 'The audio file can’t be found on the server.',
+			tooLong:
+				'It’s longer than the transcription service accepts. Record it again in shorter parts.',
 			other: 'The transcription service had a problem.'
 		},
 		retry: 'Try again'
@@ -215,6 +221,23 @@ export const strings = {
 		signOut: 'Sign out',
 		signOutEverywhere: 'Sign out everywhere',
 		signOutEverywhereHelp: 'Signs you out on every phone and computer, including this one.'
+	},
+
+	signOut: {
+		title: (n: number) =>
+			n === 1 ? '1 recording isn’t uploaded' : `${n} recordings aren’t uploaded`,
+		text: 'Only this device has them. If you keep them here, you can send them the next time you sign in on it.',
+		textNotIn: 'Only this device has them. They can only be sent while your account is allowed in.',
+		send: 'Send them now',
+		sending: 'Sending…',
+		keep: 'Keep them on this device',
+		delete: (n: number) => (n === 1 ? 'Delete it and sign out' : `Delete ${n} and sign out`),
+		stay: 'Stay signed in',
+		notSent: (n: number) =>
+			n === 1
+				? '1 recording couldn’t be sent. You’re still signed in.'
+				: `${n} recordings couldn’t be sent. You’re still signed in.`,
+		notDeleted: 'This device couldn’t delete them. You’re still signed in.'
 	},
 
 	people: {

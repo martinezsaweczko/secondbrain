@@ -5,12 +5,18 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { fitTranscript } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { recordings } from '../db/schema.ts';
-import { removeAudio, sweepParts } from './files.ts';
+import { removeAudio, sweepOrphans, sweepParts } from './files.ts';
 
 export const MAX_ATTEMPTS = 3;
 export const LEASE_SECONDS = 90;
+/**
+ * A file waits only seconds for its row. A whole day leaves time to notice a wrong or restored
+ * database before audio it does not know is deleted.
+ */
+export const ORPHAN_AGE_MS = 24 * 3600_000;
 export const retryDelaySeconds = (attempts: number) => (attempts <= 1 ? 30 : 120);
 
 export interface Job {
@@ -34,19 +40,32 @@ const held = (job: Job) =>
 		sql`${recordings.leaseUntil} > UTC_TIMESTAMP(3)`
 	);
 
+/**
+ * Takes the next job, people taking turns: whoever was served longest ago goes first, and each
+ * person's recordings go oldest first. So one long backlog holds nobody else up.
+ */
 export async function claim(db: Db, leaseSeconds = LEASE_SECONDS): Promise<Job | null> {
 	const token = randomUUID();
 	// `review` and later are never claimed; 'transcribing' only once its lease has run out
-	const result = await db.execute(sql`
-		UPDATE recordings
-		SET state = 'transcribing', token = ${token}, attempts = attempts + 1,
-		    lease_until = TIMESTAMPADD(SECOND, ${leaseSeconds}, UTC_TIMESTAMP(3)),
-		    error_code = NULL, started_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
-		WHERE state IN ('uploaded', 'transcribing') AND attempts < ${MAX_ATTEMPTS}
-		  AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(3))
-		ORDER BY created_at
-		LIMIT 1`);
-	if (affected(result) === 0) return null;
+	const eligible = sql`state IN ('uploaded', 'transcribing') AND attempts < ${MAX_ATTEMPTS}
+		AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(3))`;
+	for (;;) {
+		const [found] = (await db.execute(sql`
+			SELECT r.id FROM (SELECT id, user_id, created_at FROM recordings WHERE ${eligible}) r
+			LEFT JOIN (SELECT user_id, MAX(started_at) AS served FROM recordings GROUP BY user_id) s
+				ON s.user_id = r.user_id
+			ORDER BY s.served, r.created_at
+			LIMIT 1`)) as unknown as [{ id: string }[]];
+		if (!found[0]) return null;
+		const result = await db.execute(sql`
+			UPDATE recordings
+			SET state = 'transcribing', token = ${token}, attempts = attempts + 1,
+			    lease_until = TIMESTAMPADD(SECOND, ${leaseSeconds}, UTC_TIMESTAMP(3)),
+			    error_code = NULL, started_at = UTC_TIMESTAMP(3), updated_at = UTC_TIMESTAMP(3)
+			WHERE id = ${found[0].id} AND ${eligible}`);
+		// else another worker took it in between: look again
+		if (affected(result) > 0) break;
+	}
 	const [row] = await db
 		.select({
 			id: recordings.id,
@@ -78,14 +97,15 @@ export async function complete(
 	job: Job,
 	heard: { text: string; language: string | null; seconds: number }
 ): Promise<boolean> {
+	const { text, cut } = fitTranscript(heard.text);
 	const result = await db
 		.update(recordings)
 		.set({
 			state: 'review',
-			transcript: heard.text,
+			transcript: text,
 			language: heard.language,
 			seconds: heard.seconds || job.seconds,
-			errorCode: heard.text ? null : 'no-speech',
+			errorCode: cut ? 'cut' : text ? null : 'no-speech',
 			token: null,
 			leaseUntil: null,
 			updatedAt: now
@@ -154,4 +174,11 @@ export async function cleanUp(db: Db, dir: string) {
 			.where(eq(recordings.id, row.id));
 	}
 	await sweepParts(dir, 3600_000);
+	await sweepOrphans(dir, ORPHAN_AGE_MS, async (files) => {
+		const used = await db
+			.select({ file: recordings.audioFile })
+			.from(recordings)
+			.where(inArray(recordings.audioFile, files));
+		return used.map((row) => row.file!);
+	});
 }

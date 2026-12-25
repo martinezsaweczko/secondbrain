@@ -20,6 +20,7 @@ The first start downloads the model (about 1.6 GB) into a volume.
 | `WHISPER_THREADS` | `4` | CPU threads |
 | `WHISPER_LANGUAGES` | `en,es` | Languages it may detect |
 | `MAX_UPLOAD_MB` | `25` | Largest accepted file |
+| `MAX_AUDIO_MINUTES` | `60` | Longest accepted audio, counted while decoding. Longer gets a 400. Give the app the same value |
 
 It has no login of its own, so it must never be reachable from outside the cluster.
 

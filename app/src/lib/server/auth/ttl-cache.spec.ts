@@ -46,16 +46,67 @@ describe('ttl cache', () => {
 		expect(cache.size()).toBeLessThanOrEqual(3);
 	});
 
-	it('does not remember "not found", so it cannot push out what was found', async () => {
-		let loads = 0;
+	it('remembers "not found" for a while, apart from what was found', async () => {
+		let t = 0;
+		const loads: number[] = [];
 		const cache = createTtlCache({
-			load: async (id: number) => (loads++, id === 1 ? { id } : null),
-			maxEntries: 3
+			load: async (id: number) => (loads.push(id), id < 0 ? null : { id }),
+			maxEntries: 3,
+			maxMissing: 5,
+			ttlMs: 5000,
+			now: () => t
 		});
 		await cache.get(1);
-		for (let id = 2; id <= 10; id++) expect(await cache.get(id)).toBeNull();
-		expect(cache.size()).toBe(1);
+		for (let id = -1; id >= -5; id--) expect(await cache.get(id)).toBeNull();
+		for (let id = -1; id >= -5; id--) expect(await cache.get(id)).toBeNull();
+		expect(loads).toHaveLength(6); // each asked once
+		expect(cache.size()).toBe(1); // and none took the place of a real one
 		await cache.get(1);
-		expect(loads).toBe(10);
+		expect(loads).toHaveLength(6);
+
+		await cache.get(-6); // over its own limit, the oldest is forgotten
+		await cache.get(-1);
+		expect(loads.slice(6)).toEqual([-6, -1]);
+		t = 5000;
+		await cache.get(-5);
+		expect(loads.at(-1)).toBe(-5);
+	});
+
+	it('forgets "not found" when the key is invalidated', async () => {
+		let there = false;
+		const cache = createTtlCache({ load: async (id: number) => (there ? { id } : null) });
+		expect(await cache.get(1)).toBeNull();
+		there = true;
+		expect(await cache.get(1)).toBeNull();
+		cache.invalidate(1);
+		expect(await cache.get(1)).toEqual({ id: 1 });
+	});
+
+	it('lets only a few unknown keys load at once, and known ones past them', async () => {
+		let t = 0;
+		let running = 0;
+		let most = 0;
+		const gates: (() => void)[] = [];
+		const cache = createTtlCache({
+			load: async (id: number) => {
+				if (id === 1) return { id };
+				most = Math.max(most, ++running);
+				await new Promise<void>((open) => gates.push(open));
+				running--;
+				return null;
+			},
+			strangers: 2,
+			now: () => t
+		});
+		await cache.get(1);
+		const flood = Array.from({ length: 20 }, (_, i) => cache.get(100 + i));
+		t = 6000; // the known one has to be read again
+		expect(await cache.get(1)).toEqual({ id: 1 });
+		for (let i = 0; i < 20; i++) {
+			await expect.poll(() => gates.length).toBeGreaterThan(0);
+			gates.shift()!();
+		}
+		expect(await Promise.all(flood)).toEqual(Array(20).fill(null));
+		expect(most).toBe(2);
 	});
 });

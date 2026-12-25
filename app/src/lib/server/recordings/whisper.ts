@@ -8,12 +8,15 @@ import { stat } from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import { DEFAULT_MAX_MINUTES } from '../../recording.ts';
 
 export type WhisperFailure =
 	/** Not there or too busy: not the recording's fault. */
 	| 'unavailable'
 	/** It will never accept this file. */
 	| 'rejected'
+	/** Longer than its MAX_AUDIO_MINUTES. */
+	| 'too-long'
 	| 'error'
 	| 'timeout';
 
@@ -40,13 +43,20 @@ export async function healthy(base: string): Promise<boolean> {
 	}
 }
 
+/** A reply larger than this is not a transcript. */
+export const MAX_REPLY_BYTES = 5 * 1024 * 1024;
+
 /**
  * Slow machines need about half a second per second of audio; this allows many times that. The
- * duration the phone reported is not trusted to be long enough: the size sets a floor.
+ * duration the phone reported is not trusted: the size sets a floor (16 kbit/s, the least a
+ * phone records speech at), and the longest recording Whisper accepts sets the ceiling.
  */
-export const timeoutMs = (seconds: number, bytes: number) =>
+export const timeoutMs = (seconds: number, bytes: number, maxSeconds: number) =>
 	// whole milliseconds: AbortSignal.timeout refuses anything else
-	Math.min(4 * 3600_000, 300_000 + Math.ceil(6000 * Math.max(seconds, bytes / 16_000)));
+	Math.min(
+		4 * 3600_000,
+		300_000 + Math.ceil(6000 * Math.min(maxSeconds, Math.max(seconds, bytes / 2000)))
+	);
 
 /** Errors that mean the request never reached a working service. */
 const NEVER_REACHED = new Set([
@@ -63,11 +73,20 @@ export interface Heard {
 	seconds: number;
 }
 
+function tooLong(chunks: Buffer[]) {
+	try {
+		return JSON.parse(Buffer.concat(chunks).toString('utf8')).detail?.code === 'too_long';
+	} catch {
+		return false;
+	}
+}
+
 export async function transcribe(
 	base: string,
 	file: string,
 	seconds: number,
-	signal: AbortSignal
+	signal: AbortSignal,
+	maxSeconds = DEFAULT_MAX_MINUTES * 60
 ): Promise<Heard> {
 	const { size } = await stat(file);
 	const url = endpoint(base, '/v1/audio/transcriptions');
@@ -77,7 +96,7 @@ export async function transcribe(
 			`filename="audio${path.extname(file)}"\r\nContent-Type: application/octet-stream\r\n\r\n`
 	);
 	const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
-	const limit = AbortSignal.timeout(timeoutMs(seconds, size));
+	const limit = AbortSignal.timeout(timeoutMs(seconds, size, maxSeconds));
 
 	return new Promise((resolve, reject) => {
 		const failed = (err: NodeJS.ErrnoException) => {
@@ -97,13 +116,20 @@ export async function transcribe(
 			},
 			(response) => {
 				const chunks: Buffer[] = [];
-				response.on('data', (chunk: Buffer) => chunks.push(chunk));
+				let received = 0;
+				response.on('data', (chunk: Buffer) => {
+					received += chunk.length;
+					if (received <= MAX_REPLY_BYTES) return void chunks.push(chunk);
+					reject(new WhisperError('error'));
+					request.destroy();
+				});
 				response.on('error', failed);
 				response.on('end', () => {
 					const status = response.statusCode ?? 0;
 					if (status === 429 || status === 502 || status === 503) {
 						return reject(new WhisperError('unavailable'));
 					}
+					if (status === 400 && tooLong(chunks)) return reject(new WhisperError('too-long'));
 					if (status === 400 || status === 413 || status === 415 || status === 422) {
 						return reject(new WhisperError('rejected'));
 					}

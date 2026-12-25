@@ -3,20 +3,21 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { MAX_PENDING, MAX_TRANSCRIPT } from '../../recording.ts';
 import { recordings, users } from '../db/schema.ts';
 import { createTestDb, type TestDb } from '../db/test-db.ts';
 import { heard, startFakeWhisper, type FakeWhisper } from './fake-whisper.ts';
-import { audioPath, removeAudio, sniff } from './files.ts';
+import { audioPath, receive, removeAudio, sniff, sweepOrphans } from './files.ts';
 import * as queue from './queue.ts';
 import * as repo from './repo.ts';
-import { healthy, timeoutMs } from './whisper.ts';
+import { healthy, MAX_REPLY_BYTES, timeoutMs } from './whisper.ts';
 import { run, work } from './worker.ts';
 
 // long enough, and odd enough, that its time limit is not a round number
@@ -101,11 +102,13 @@ describe('upload', () => {
 		expect(await row(id)).toMatchObject({
 			userId: ana,
 			state: 'uploaded',
-			audioFile: `${ana}/${clientId}.m4a`,
 			levels: '0123',
 			seconds: 12
 		});
-		expect(await files(ana)).toEqual([`${clientId}.m4a`]);
+		const { audioFile } = await row(id);
+		expect(audioFile).toMatch(new RegExp(`^${ana}/[0-9a-f-]{36}\\.m4a$`));
+		expect(audioFile).not.toContain(clientId);
+		expect(await files(ana)).toEqual([path.basename(audioFile!)]);
 	});
 
 	it('makes one recording of the same upload sent again, or twice at once', async () => {
@@ -114,7 +117,8 @@ describe('upload', () => {
 		ids.push(await upload(ana, clientId));
 		expect(new Set(ids).size).toBe(1);
 		expect(await t.db.select().from(recordings)).toHaveLength(1);
-		expect(await files(ana)).toEqual([`${clientId}.webm`]);
+		expect(await files(ana)).toHaveLength(1);
+		expect(await hasAudio(ids[0])).toBe(true);
 	});
 
 	it('keeps two people who send the same id apart', async () => {
@@ -390,12 +394,8 @@ describe('transcriber', () => {
 		const id = await upload(ana);
 		whisper.up = false;
 		const working = work(options({ signal: stop.signal, idleMs: 20 }));
-		await sleep(300);
-		expect(await row(id)).toMatchObject({
-			state: 'uploaded',
-			attempts: 0,
-			errorCode: 'waiting'
-		});
+		await expect.poll(async () => (await row(id)).errorCode, { timeout: 10_000 }).toBe('waiting');
+		expect(await row(id)).toMatchObject({ state: 'uploaded', attempts: 0 });
 		whisper.up = true;
 		await expect.poll(async () => (await row(id)).state, { timeout: 10_000 }).toBe('review');
 		stop.abort();
@@ -418,20 +418,57 @@ describe('transcriber', () => {
 	it('keeps its lease while working, and drops a job that was discarded', async () => {
 		const id = await upload(ana);
 		whisper.reply = 'hang';
-		const job = (await queue.claim(t.db, 3))!;
-		const running = run(job, options({ leaseSeconds: 3 }));
-		await sleep(4000);
+		const job = (await queue.claim(t.db, 4))!;
+		const first = (await row(id)).leaseUntil!;
+		const running = run(job, options({ leaseSeconds: 4 }));
+		// until the lease as first given has run out
+		const outlived = async () => {
+			const [rows] = (await t.db.execute(
+				sql`select UTC_TIMESTAMP(3) > ${first} as past`
+			)) as unknown as [{ past: number }[]];
+			return Number(rows[0].past);
+		};
+		await expect.poll(outlived, { timeout: 20_000, interval: 200 }).toBe(1);
 		expect(await queue.claim(t.db)).toBeNull();
 		await repo.discard(t.db, dir, ana, id);
 		await running;
 		expect(await row(id)).toMatchObject({ state: 'discarded', transcript: null });
-	});
+	}, 40_000);
 
 	it('allows a long recording a long time, whatever the phone said', () => {
-		expect(timeoutMs(60, 0)).toBeGreaterThanOrEqual(10 * 60_000);
-		expect(timeoutMs(3600, 0)).toBeGreaterThanOrEqual(3600 * 2 * 1000);
-		expect(timeoutMs(0, 25 * 1024 * 1024)).toBeGreaterThan(2 * 3600_000);
-		expect(Number.isInteger(timeoutMs(0, 3_000_001))).toBe(true);
+		const hour = 3600;
+		expect(timeoutMs(60, 0, hour)).toBeGreaterThanOrEqual(10 * 60_000);
+		expect(timeoutMs(hour, 0, hour)).toBeGreaterThanOrEqual(hour * 2 * 1000);
+		// a minute at 48 kbit/s said to be a second long: the size says otherwise
+		expect(timeoutMs(1, 360_000, hour)).toBeGreaterThanOrEqual(300_000 + 6000 * 60);
+		expect(timeoutMs(0, 25 * 1024 * 1024, hour)).toBeGreaterThan(2 * hour * 1000);
+		// said to be a day long: never more than the longest recording needs
+		expect(timeoutMs(86_400, 0, 600)).toBe(300_000 + 6000 * 600);
+		expect(Number.isInteger(timeoutMs(0, 3_000_001, hour))).toBe(true);
+	});
+
+	it('does not try again with a recording Whisper calls too long', async () => {
+		await upload(ana);
+		whisper.reply = { status: 400, body: { detail: { code: 'too_long' } } };
+		expect(await once_()).toMatchObject({ state: 'failed', errorCode: 'too-long', attempts: 1 });
+	});
+
+	it('stops reading a reply that is too large to be a transcript', async () => {
+		await upload(ana);
+		whisper.reply = heard('a'.repeat(MAX_REPLY_BYTES));
+		expect(await once_()).toMatchObject({
+			state: 'uploaded',
+			errorCode: 'error',
+			transcript: null
+		});
+	});
+
+	it('cuts a transcript too long to be saved, and says so', async () => {
+		await upload(ana);
+		whisper.reply = heard('a'.repeat(MAX_TRANSCRIPT + 5));
+		const done = await once_();
+		expect(done).toMatchObject({ state: 'review', errorCode: 'cut' });
+		expect(done.transcript).toHaveLength(MAX_TRANSCRIPT);
 	});
 
 	it('runs as a process: answers /healthz and stops cleanly on SIGTERM', async () => {
@@ -468,4 +505,226 @@ describe('transcriber', () => {
 		expect(await row(id)).toMatchObject({ state: 'uploaded', attempts: 0 });
 		expect(output).not.toContain('Warning');
 	}, 20_000);
+});
+
+/** A body that arrives only when told to. */
+function held(bytes = WEBM) {
+	let finish = () => {};
+	const body = new ReadableStream<Uint8Array>({
+		start(c) {
+			c.enqueue(new Uint8Array(bytes));
+			finish = () => c.close();
+		}
+	});
+	return { body, finish };
+}
+const send = (userId: number, clientId: string, body: ReadableStream<Uint8Array>, db = t.db) =>
+	repo.store(db, dir, userId, { clientId, seconds: 1, levels: '', recordedAt: new Date(), body });
+/** The upload is on disk, so it has passed its first look at the database. */
+const arriving = (userId: number) =>
+	expect
+		.poll(async () => (await files(userId)).filter((f) => f.endsWith('.part')).length, {
+			timeout: 10_000
+		})
+		.toBe(1);
+const age = async (file: string, hours: number) => {
+	const then = new Date(Date.now() - hours * 3600_000);
+	await utimes(path.join(dir, file), then, then);
+};
+/** The test database, with some of what it does replaced. */
+const faulty = (parts: object) =>
+	new Proxy(t.db, {
+		get: (db, key) => (key in parts ? parts[key as keyof typeof parts] : Reflect.get(db, key, db))
+	});
+const lost = () =>
+	Object.assign(new Error('connection lost'), { code: 'PROTOCOL_CONNECTION_LOST' });
+
+describe('no audio is left behind', () => {
+	it.each(['approve', 'discard'] as const)(
+		'a second copy that arrives during %s removes its own file',
+		async (decision) => {
+			const clientId = randomUUID();
+			const slow = held();
+			const second = send(ana, clientId, slow.body);
+			await arriving(ana);
+			const id = await upload(ana, clientId);
+			await queue.complete(t.db, (await queue.claim(t.db))!, {
+				text: 'x',
+				language: null,
+				seconds: 1
+			});
+			// after the recording's own file is gone, before its row says so
+			const during: typeof removeAudio = async (d, file) => {
+				await removeAudio(d, file);
+				slow.finish();
+				expect(await second).toBe(id);
+			};
+			const done =
+				decision === 'approve'
+					? repo.approve(t.db, dir, ana, id, 'text', during)
+					: repo.discard(t.db, dir, ana, id, during);
+			expect(await done).toBe('ok');
+			expect(await files(ana)).toEqual([]);
+		}
+	);
+
+	it('removes the file at once when the database refuses the row', async () => {
+		await t.db.execute(
+			sql.raw(`CREATE TRIGGER refuse BEFORE INSERT ON recordings FOR EACH ROW
+				SIGNAL SQLSTATE '45000'`)
+		);
+		try {
+			await expect(upload(ana)).rejects.toThrow();
+			expect(await files(ana)).toEqual([]);
+		} finally {
+			await t.db.execute(sql.raw('DROP TRIGGER refuse'));
+		}
+	});
+
+	it('keeps the recording when only the answer to the commit is lost', async () => {
+		const db = faulty({
+			transaction: async (run: Parameters<typeof t.db.transaction>[0]) => {
+				await t.db.transaction(run);
+				throw lost();
+			}
+		});
+		const id = await send(ana, randomUUID(), body(WEBM), db);
+		expect(await hasAudio(id)).toBe(true);
+	});
+
+	it.each(['the row cannot be read back', 'the commit may still land'])(
+		'leaves the file to the sweep when %s',
+		async (why) => {
+			let reads = 0;
+			const db = faulty({
+				transaction: (run: Parameters<typeof t.db.transaction>[0]) =>
+					t.db.transaction(async (tx) => {
+						await run(tx);
+						throw lost();
+					}),
+				...(why === 'the row cannot be read back' && {
+					select: (...args: []) => {
+						if (++reads > 1) throw lost();
+						return t.db.select(...args);
+					}
+				})
+			});
+			await expect(send(ana, randomUUID(), body(WEBM), db)).rejects.toThrow('connection lost');
+			const [left] = await files(ana);
+			expect(left).toMatch(/\.webm$/);
+
+			await queue.cleanUp(t.db, dir);
+			expect(await files(ana)).toEqual([left]); // young: its row could still be on its way
+			await age(`${ana}/${left}`, 23);
+			await queue.cleanUp(t.db, dir);
+			expect(await files(ana)).toEqual([left]); // a day, to notice a wrong database
+			await age(`${ana}/${left}`, 25);
+			await queue.cleanUp(t.db, dir);
+			expect(await files(ana)).toEqual([]);
+		}
+	);
+
+	it('sweeps only old files that no row points to', async () => {
+		const used = await upload(ana);
+		const folder = path.join(dir, String(ana));
+		// as stored before file names were random per attempt
+		const earlier = await upload(ana);
+		const oldName = `${ana}/${(await row(earlier)).clientId}.webm`;
+		await rename(audioPath(dir, (await row(earlier)).audioFile!), audioPath(dir, oldName));
+		await t.db.update(recordings).set({ audioFile: oldName }).where(eq(recordings.id, earlier));
+		const orphan = `${randomUUID()}.webm`;
+		const young = `${randomUUID()}.m4a`;
+		for (const name of [orphan, young, 'notes.txt']) await writeFile(path.join(folder, name), 'x');
+		for (const name of await files(ana)) if (name !== young) await age(`${ana}/${name}`, 25);
+
+		const before = (await files(ana)).sort();
+		await expect(
+			sweepOrphans(dir, queue.ORPHAN_AGE_MS, async () => {
+				throw lost();
+			})
+		).rejects.toThrow();
+		expect((await files(ana)).sort()).toEqual(before);
+
+		await queue.cleanUp(t.db, dir);
+		expect((await files(ana)).sort()).toEqual(before.filter((name) => name !== orphan));
+		expect(await hasAudio(used)).toBe(true);
+		expect(await hasAudio(earlier)).toBe(true);
+	});
+
+	it('counts a file’s age from when it got its name', async () => {
+		const pending = await receive(dir, ana, body(WEBM), 1_000_000);
+		const [part] = await files(ana);
+		await age(`${ana}/${part}`, 2);
+		await pending.keep();
+		const info = await stat(audioPath(dir, pending.file));
+		expect(Date.now() - info.mtimeMs).toBeLessThan(60_000);
+	});
+});
+
+describe('limits of one person', () => {
+	const backlog = async (userId: number, n: number, state: 'uploaded' | 'failed' | 'review') =>
+		t.db.insert(recordings).values(
+			Array.from({ length: n }, () => ({
+				id: randomUUID(),
+				userId,
+				clientId: randomUUID(),
+				state,
+				recordedAt: new Date(),
+				createdAt: new Date(),
+				updatedAt: new Date()
+			}))
+		);
+
+	it('takes no more than 50 that are not text yet, also when sent at once', async () => {
+		await backlog(ana, 25, 'uploaded');
+		await backlog(ana, MAX_PENDING - 26, 'failed');
+		await backlog(ana, 5, 'review');
+		const results = await Promise.allSettled([upload(ana), upload(ana), upload(ana)]);
+		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+		for (const r of results) {
+			if (r.status === 'rejected') expect(r.reason).toMatchObject({ reason: 'too-many' });
+		}
+		expect(await files(ana)).toHaveLength(1);
+		await expect(upload(bea)).resolves.toBeTruthy();
+	});
+
+	it('still answers for an upload it already has when the limit is reached', async () => {
+		const clientId = randomUUID();
+		const slow = held();
+		const second = send(ana, clientId, slow.body);
+		await arriving(ana);
+		const id = await upload(ana, clientId);
+		await backlog(ana, MAX_PENDING - 1, 'uploaded');
+		slow.finish();
+		expect(await second).toBe(id);
+		expect(await upload(ana, clientId)).toBe(id);
+	});
+
+	it('takes nothing from someone blocked while the upload was on its way', async () => {
+		const slow = held();
+		const sent = send(ana, randomUUID(), slow.body);
+		await arriving(ana);
+		await t.db.update(users).set({ status: 'blocked' }).where(eq(users.id, ana));
+		slow.finish();
+		await expect(sent).rejects.toMatchObject({ reason: 'not-approved' });
+		expect(await files(ana)).toEqual([]);
+		expect(await t.db.select().from(recordings)).toEqual([]);
+	});
+
+	it('takes turns between people, oldest first for each', async () => {
+		const ids: string[] = [];
+		for (const userId of [ana, ana, ana, bea]) {
+			ids.push(await upload(userId));
+			await sleep(5);
+		}
+		const next = async () => {
+			const job = (await queue.claim(t.db))!;
+			await sleep(5);
+			return job.id;
+		};
+		expect([await next(), await next(), await next()]).toEqual([ids[0], ids[3], ids[1]]);
+		// served longest ago: bea, even with something newer than ana's last one
+		const later = await upload(bea);
+		expect([await next(), await next()]).toEqual([later, ids[2]]);
+	});
 });

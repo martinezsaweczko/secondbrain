@@ -12,7 +12,8 @@ export const POST: RequestHandler = async ({ cookies }) => {
 	const { cookieSecure, sessionSecret } = config();
 	const name = sessionCookieName(cookieSecure);
 	const token = tokenFromCookie(cookies.get(name), sessionSecret);
-	if (token) {
+	// a cookie already signed out costs no query, however often it is sent
+	if (token && (await sessionCache.get(hashToken(token)))) {
 		await deleteSession(db(), hashToken(token));
 		sessionCache.invalidate(hashToken(token));
 	}

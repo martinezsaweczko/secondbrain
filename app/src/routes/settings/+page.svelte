@@ -3,6 +3,7 @@
 	import BackBar from '#lib/components/BackBar.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Shell from '#lib/components/Shell.svelte';
+	import SignOut from '#lib/components/SignOut.svelte';
 	import { strings } from '#lib/strings.ts';
 	import type { PageProps } from './$types';
 
@@ -33,15 +34,15 @@
 		<div><h2 class="t2">{t.account}</h2></div>
 		<div class="body">
 			<p class="mb-3 break-words">{data.email}</p>
-			<form method="POST" action={resolve('/logout')}>
+			<SignOut action={resolve('/logout')}>
 				<button type="submit" class="btn sm">{t.signOut}</button>
-			</form>
-			<form method="POST" action={resolve('/logout/all')} class="mt-4">
+			</SignOut>
+			<SignOut action={resolve('/logout/all')} class="mt-4">
 				<button type="submit" class="btn sm danger" aria-describedby="everywhere-help">
 					{t.signOutEverywhere}
 				</button>
 				<p class="small soft mt-1.5" id="everywhere-help">{t.signOutEverywhereHelp}</p>
-			</form>
+			</SignOut>
 		</div>
 	</section>
 </Shell>

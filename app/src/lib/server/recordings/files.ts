@@ -2,9 +2,9 @@
  * The audio files: RECORDINGS_DIR/<user id>/<random id>.<type>. Plain Node, shared by the web
  * app and the transcriber. Nothing a person typed or named ever becomes part of a path.
  */
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, readdir, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, stat, unlink, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -50,11 +50,13 @@ export interface Pending {
 	drop(): Promise<void>;
 }
 
-/** Streams a body to a temporary file, checking size and content. */
+/**
+ * Streams a body to a temporary file, checking size and content. Every call gets a file name of
+ * its own, so an upload sent twice can always remove its copy without touching the other's.
+ */
 export async function receive(
 	dir: string,
 	userId: number,
-	name: string,
 	body: ReadableStream<Uint8Array>,
 	max: number
 ): Promise<Pending> {
@@ -89,8 +91,14 @@ export async function receive(
 		}
 		const type = sniff(head);
 		if (!type) throw new UploadError('type');
-		const file = `${userId}/${name}.${type}`;
-		return { file, keep: () => rename(part, audioPath(dir, file)), drop };
+		const file = `${userId}/${randomUUID()}.${type}`;
+		const keep = async () => {
+			// its age counts from now: the sweep must not take it before its row is written
+			const now = new Date();
+			await utimes(part, now, now);
+			await rename(part, audioPath(dir, file));
+		};
+		return { file, keep, drop };
 	} catch (err) {
 		await drop();
 		throw err;
@@ -104,16 +112,41 @@ export async function removeAudio(dir: string, file: string): Promise<void> {
 	});
 }
 
-/** Removes temporary files of uploads that died with the process. */
-export async function sweepParts(dir: string, olderThanMs: number): Promise<void> {
+/** Files in the people's folders last written more than `olderThanMs` ago, as `user/name`. */
+async function oldFiles(dir: string, olderThanMs: number): Promise<string[]> {
+	const found: string[] = [];
 	const folders = await readdir(dir, { withFileTypes: true }).catch(() => []);
 	for (const folder of folders) {
 		if (!folder.isDirectory() || !/^[1-9]\d*$/.test(folder.name)) continue;
 		for (const name of await readdir(path.join(dir, folder.name))) {
-			if (!name.endsWith('.part')) continue;
-			const file = path.join(dir, folder.name, name);
-			const info = await stat(file).catch(() => null);
-			if (info && Date.now() - info.mtimeMs > olderThanMs) await unlink(file).catch(() => {});
+			const info = await stat(path.join(dir, folder.name, name)).catch(() => null);
+			if (info && Date.now() - info.mtimeMs > olderThanMs) found.push(`${folder.name}/${name}`);
 		}
+	}
+	return found;
+}
+
+/** Removes temporary files of uploads that died with the process. */
+export async function sweepParts(dir: string, olderThanMs: number): Promise<void> {
+	for (const file of await oldFiles(dir, olderThanMs)) {
+		if (file.endsWith('.part')) await unlink(path.resolve(dir, file)).catch(() => {});
+	}
+}
+
+/**
+ * Removes finished audio that no recording points to: left by a crash or a lost database answer
+ * between writing the file and writing its row. `referenced` says which of the files it is given
+ * are in use; if it throws, nothing is removed.
+ */
+export async function sweepOrphans(
+	dir: string,
+	olderThanMs: number,
+	referenced: (files: string[]) => Promise<string[]>
+): Promise<void> {
+	const files = (await oldFiles(dir, olderThanMs)).filter((file) => RELATIVE.test(file));
+	for (let i = 0; i < files.length; i += 500) {
+		const batch = files.slice(i, i + 500);
+		const used = new Set(await referenced(batch));
+		for (const file of batch) if (!used.has(file)) await removeAudio(dir, file);
 	}
 }

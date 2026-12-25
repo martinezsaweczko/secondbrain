@@ -56,12 +56,14 @@
 		return () => clearInterval(timer);
 	});
 
+	const REASONS = {
+		rejected: 'rejected',
+		timeout: 'timeout',
+		missing: 'missing',
+		'too-long': 'tooLong'
+	} as const;
 	const reason = $derived(
-		strings.failed.reasons[
-			open.errorCode === 'rejected' || open.errorCode === 'timeout' || open.errorCode === 'missing'
-				? open.errorCode
-				: 'other'
-		]
+		strings.failed.reasons[REASONS[open.errorCode as keyof typeof REASONS] ?? 'other']
 	);
 </script>
 
@@ -97,6 +99,9 @@
 		{@render heading(strings.review.title)}
 		{#if open.hasAudio}<Player src={audio} levels={open.levels} seconds={open.seconds} />{/if}
 		{#if open.errorCode === 'no-speech'}<p>{strings.review.noSpeech}</p>{/if}
+		{#if open.errorCode === 'cut'}
+			<p class="font-semibold text-error">{strings.review.cut}</p>
+		{/if}
 		{@render trouble()}
 		<label class="sr-only" for="transcript">{strings.review.label}</label>
 		<textarea

@@ -9,6 +9,7 @@
 
 	$effect(() => {
 		void openTakes(data.userId);
+		recorder.maxMinutes = data.maxMinutes;
 	});
 
 	// leaving now would cut the recording or the upload short

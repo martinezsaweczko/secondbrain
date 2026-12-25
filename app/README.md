@@ -29,9 +29,24 @@ The `app` and `transcriber` services use the same database as `pnpm dev` but kee
 volume, not in `app/.recordings`. Run one pair or the other, not both: a transcriber that takes a
 recording made by the other side cannot find its file.
 
+## Limits
+
+- A recording may be `MAX_AUDIO_MINUTES` long (60). The app warns and stops by itself; give
+  Whisper the same value.
+- A person may have 50 recordings that are not text yet. The next stays on their phone.
+- The transcriber takes turns between people.
+- Audio that no recording points to is deleted after an hour. Do not point a transcriber with
+  another database at the same recordings folder: it would delete every file there.
+
 ## Checks
 
 ```sh
 pnpm format && pnpm lint && pnpm check
 pnpm test          # needs MySQL; see TEST_DATABASE_ADMIN_URL in .env.example
+```
+
+The Whisper service has its own tests, which load no model. From the project folder:
+
+```sh
+podman run --rm --network none -v ./whisper:/app:ro,z localhost/secondbrain-whisper python -m unittest test_server
 ```

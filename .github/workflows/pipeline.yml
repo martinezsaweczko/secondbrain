@@ -115,9 +115,11 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           scripts/smoke-image.sh "$LOCAL"
-      - name: Check Whisper's libraries load
+      - name: Test Whisper
         if: matrix.folder == 'whisper'
-        run: podman run --rm --network none "$LOCAL" python -c "import faster_whisper, fastapi, uvicorn, av; print('ok')"
+        run: |
+          podman run --rm --network none "$LOCAL" python -c "import faster_whisper, fastapi, uvicorn, av; print('ok')"
+          podman run --rm --network none -v "$PWD/whisper/test_server.py:/app/test_server.py:ro" "$LOCAL" python -m unittest test_server
       - name: Check sync installs Obsidian Headless, then refuses to run before it is set up
         if: matrix.folder == 'sync'
         run: |
