@@ -18,7 +18,8 @@ export const strings = {
 			google: 'Couldn’t sign in with Google. Try again.',
 			cancelled: 'You cancelled the Google sign-in.',
 			unverified: 'Your Google account’s email isn’t verified.',
-			account: 'That email already belongs to another Google account.'
+			account: 'That email already belongs to another Google account.',
+			busy: 'Too many sign-ins at once. Wait a minute and try again.'
 		}
 	},
 
@@ -237,7 +238,13 @@ export const strings = {
 			n === 1
 				? '1 recording couldn’t be sent. You’re still signed in.'
 				: `${n} recordings couldn’t be sent. You’re still signed in.`,
-		notDeleted: 'This device couldn’t delete them. You’re still signed in.'
+		notDeleted: 'This device couldn’t delete them. You’re still signed in.',
+		unsavedTitle: 'Your corrections aren’t saved',
+		unsavedText: (n: number) =>
+			n === 1
+				? 'You changed a transcript and didn’t save it. Signing out loses the changes.'
+				: `You changed ${n} transcripts and didn’t save them. Signing out loses the changes.`,
+		unsavedGo: 'Sign out without saving'
 	},
 
 	people: {

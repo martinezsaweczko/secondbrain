@@ -13,10 +13,11 @@ import threading
 import time
 from contextlib import asynccontextmanager
 
+import anyio
 import av
 import numpy as np
 from av.error import FFmpegError
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from faster_whisper import WhisperModel
 from faster_whisper.audio import _ignore_invalid_frames, pad_or_trim
 from faster_whisper.feature_extractor import FeatureExtractor
@@ -144,12 +145,28 @@ def decode(data: bytes, max_seconds: float) -> np.ndarray:
     return np.frombuffer(pcm.getbuffer(), dtype=np.int16).astype(np.float32) / 32768.0
 
 
-def transcribe(whisper: Whisper, audio, language: str | None = None, prompt: str | None = None):
+class Abandoned(Exception):
+    pass
+
+
+def transcribe(
+    whisper: Whisper,
+    audio,
+    language: str | None = None,
+    prompt: str | None = None,
+    abandoned=lambda: False,
+):
     """Return (text, language). The VAD filter skips silence, where Whisper tends to invent text."""
     segments, info = whisper.transcribe(
         audio, language=language, initial_prompt=prompt or None, vad_filter=True
     )
-    return " ".join(s.text.strip() for s in segments).strip(), info.language
+    texts = []
+    # segments are computed as they are asked for, so stopping here stops the work
+    for segment in segments:
+        texts.append(segment.text.strip())
+        if abandoned():
+            raise Abandoned
+    return " ".join(texts).strip(), info.language
 
 
 @asynccontextmanager
@@ -175,14 +192,22 @@ def create_transcription(
     file: UploadFile = File(...),
     language: str | None = Form(None),
     prompt: str | None = Form(None),
+    request: Request = None,
 ):
     if language and language not in LANGUAGES:
         raise HTTPException(400, f"language must be one of: {', '.join(LANGUAGES)}")
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "audio file is too large")
-    # decoding is inside the lock too: one recording at a time is what the memory limit allows
-    with busy:
+    # decoding is inside the lock too: one recording at a time is what the memory limit allows.
+    # No waiting for it: that time would count against the caller's time limit.
+    if not busy.acquire(blocking=False):
+        raise HTTPException(503, "busy with another recording", headers={"Retry-After": "15"})
+
+    def gone() -> bool:
+        return request is not None and anyio.from_thread.run(request.is_disconnected)
+
+    try:
         try:
             audio = decode(data, MAX_AUDIO_MINUTES * 60)
         except TooLong as error:
@@ -197,8 +222,14 @@ def create_transcription(
             raise HTTPException(400, "the audio is empty")
 
         started = time.perf_counter()
-        text, used = transcribe(model, audio, language, prompt)
+        try:
+            text, used = transcribe(model, audio, language, prompt, gone)
+        except Abandoned as error:
+            log.info("stopped: the caller has gone")
+            raise HTTPException(503, "abandoned") from error
         took = time.perf_counter() - started
+    finally:
+        busy.release()
     duration = len(audio) / SAMPLE_RATE
     # Never log the text: transcripts are personal.
     log.info("transcribed %.1fs of audio in %.1fs (%s)", duration, took, used)

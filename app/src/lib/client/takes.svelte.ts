@@ -6,7 +6,7 @@ import { invalidate } from '$app/navigation';
 import { resolve } from '$app/paths';
 import { thinLevels } from '#lib/recording.ts';
 import { strings } from '#lib/strings.ts';
-import { audioOf, putTake, removeTake, takesOf, type Take } from './device.ts';
+import { audioOf, putTake, removeStrayPieces, removeTake, takesOf, type Take } from './device.ts';
 
 export interface LocalTake extends Take {
 	progress: number | null;
@@ -36,12 +36,22 @@ async function busyElsewhere(): Promise<Set<string>> {
 const find = (id: string) => local.takes.find((t) => t.id === id);
 const drop = (id: string) => (local.takes = local.takes.filter((t) => t.id !== id));
 
+async function dropStrayAudio() {
+	// without locks there is no telling what another tab is recording
+	if (!navigator.locks) return;
+	await removeStrayPieces(async () => {
+		const busy = await busyElsewhere();
+		return (id) => busy.has(lockName('take', id));
+	});
+}
+
 /** Shows this person's takes, and nobody else's. */
 export async function openTakes(userId: number | null) {
 	if (local.userId === userId) return;
 	local.userId = userId;
 	local.takes = [];
 	if (userId === null) return;
+	await dropStrayAudio().catch(() => {});
 	try {
 		const [stored, busy] = [await takesOf(userId), await busyElsewhere()];
 		if (local.userId !== userId) return;
@@ -65,10 +75,14 @@ export async function forget(known: string[]) {
 	}
 }
 
-export async function discardTake(id: string) {
+/** False when the device would not delete it. */
+export async function discardTake(id: string): Promise<boolean> {
 	drop(id);
 	memory.delete(id);
-	await removeTake(id).catch(() => {});
+	return removeTake(id).then(
+		() => true,
+		() => false
+	);
 }
 
 /** A finished take from the recorder. */
@@ -103,8 +117,10 @@ export async function sendAll(userId: number): Promise<number> {
 
 /** Deletes them, after the person chose to. Returns how many the device would not delete. */
 export async function deleteAll(userId: number): Promise<number> {
-	for (const take of await unsentTakes(userId)) await discardTake(take.id);
-	return (await unsentTakes(userId)).length;
+	let failed = 0;
+	for (const take of await unsentTakes(userId)) if (!(await discardTake(take.id))) failed++;
+	// counted as well as looked up: a device that will not delete may not read either
+	return Math.max(failed, (await unsentTakes(userId)).length);
 }
 
 /** Uploads under way, so that asking again waits for the same one. */

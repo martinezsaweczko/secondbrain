@@ -19,7 +19,8 @@ import type { RequestHandler } from './$types';
 const LOGIN_ERROR: Partial<Record<OidcFailure, string>> = {
 	denied: 'cancelled',
 	unverified: 'unverified',
-	conflict: 'account'
+	conflict: 'account',
+	busy: 'busy'
 };
 
 /**

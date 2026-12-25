@@ -1,13 +1,14 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
+	import { unsavedCorrections } from '#lib/client/drafts.ts';
 	import { deleteAll, sendAll, unsentTakes } from '#lib/client/takes.svelte.ts';
 	import { strings } from '#lib/strings.ts';
 	import Confirm from './Confirm.svelte';
 
 	/**
-	 * A sign-out form that first asks about recordings only this device has. Without JavaScript
-	 * nothing can have been recorded, and it signs out at once.
+	 * A sign-out form that first asks about unsaved corrections and about recordings only this
+	 * device has. Without JavaScript there can be neither, and it signs out at once.
 	 */
 	let {
 		action,
@@ -18,13 +19,20 @@
 
 	let form = $state<HTMLFormElement>();
 	let count = $state(0);
+	let unsaved = $state(0);
 	let busy = $state(false);
 	let problem = $state('');
 	/** Counts the dialogs: closing one stops what it started from signing out. */
 	let asked = 0;
 
-	async function onsubmit(event: SubmitEvent) {
+	function onsubmit(event: SubmitEvent) {
 		event.preventDefault();
+		unsaved = unsavedCorrections();
+		if (!unsaved) void askAboutRecordings();
+	}
+
+	async function askAboutRecordings() {
+		unsaved = 0;
 		const user = page.data.signedIn;
 		const unsent = user === null ? [] : await unsentTakes(user).catch(() => []);
 		if (!unsent.length) return form!.submit();
@@ -51,12 +59,21 @@
 	function stay() {
 		asked++;
 		count = 0;
+		unsaved = 0;
 	}
 </script>
 
 <form method="POST" {action} class={style} bind:this={form} {onsubmit}>
 	{@render children()}
 </form>
+
+{#if unsaved}
+	<Confirm title={t.unsavedTitle} text={t.unsavedText(unsaved)} no={t.stay} onno={stay}>
+		{#snippet yes()}
+			<button type="button" class="btn danger" onclick={askAboutRecordings}>{t.unsavedGo}</button>
+		{/snippet}
+	</Confirm>
+{/if}
 
 {#if count}
 	{@const text = page.data.userId === null ? t.textNotIn : t.text}

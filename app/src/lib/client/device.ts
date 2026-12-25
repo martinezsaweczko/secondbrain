@@ -48,14 +48,27 @@ function open(): Promise<IDBDatabase> {
 	return opening;
 }
 
-/** Resolves when the change is on disk, not just asked for. */
-async function write(store: 'takes' | 'pieces', change: (s: IDBObjectStore) => void) {
-	const tx = (await open()).transaction(store, 'readwrite');
-	change(tx.objectStore(store));
-	await new Promise<void>((resolve, reject) => {
+type Store = 'takes' | 'pieces';
+
+/** Resolves when the change is on disk, not just asked for. All of it happens, or none. */
+async function write(
+	stores: Store | Store[],
+	change: (first: IDBObjectStore, second: IDBObjectStore) => void
+) {
+	const names = [stores].flat();
+	const tx = (await open()).transaction(names, 'readwrite');
+	const done = new Promise<void>((resolve, reject) => {
 		tx.oncomplete = () => resolve();
 		tx.onabort = tx.onerror = () => reject(tx.error);
 	});
+	try {
+		change(tx.objectStore(names[0]), tx.objectStore(names[1] ?? names[0]));
+	} catch (err) {
+		tx.abort();
+		done.catch(() => {});
+		throw err;
+	}
+	await done;
 }
 
 const piecesOf = (take: string) => IDBKeyRange.bound([take, 0], [take, Number.MAX_SAFE_INTEGER]);
@@ -79,6 +92,35 @@ export async function audioOf(take: Take): Promise<Blob> {
 }
 
 export async function removeTake(id: string) {
-	await write('takes', (s) => s.delete(id));
-	await write('pieces', (s) => s.delete(piecesOf(id)));
+	await write(['takes', 'pieces'], (takes, pieces) => {
+		takes.delete(id);
+		pieces.delete(piecesOf(id));
+	});
+}
+
+/**
+ * Removes audio that has no take: nothing lists it or would ever delete it. `inUse` is asked
+ * after looking, and names the takes a tab is still recording: theirs stays.
+ */
+export async function removeStrayPieces(inUse: () => Promise<(take: string) => boolean>) {
+	const tx = (await open()).transaction(['takes', 'pieces']);
+	const [takes, pieces] = await Promise.all([
+		request(tx.objectStore('takes').getAllKeys()),
+		request(tx.objectStore('pieces').getAllKeys())
+	]);
+	const stray = new Set(
+		pieces.map((key) => (key as [string, number])[0]).filter((take) => !takes.includes(take))
+	);
+	if (!stray.size) return;
+	const busy = await inUse();
+	await write(['takes', 'pieces'], (takes, pieces) => {
+		for (const id of stray) {
+			if (busy(id)) continue;
+			// again: a recording may have just been finished
+			const found = takes.count(id);
+			found.onsuccess = () => {
+				if (!found.result) pieces.delete(piecesOf(id));
+			};
+		}
+	});
 }

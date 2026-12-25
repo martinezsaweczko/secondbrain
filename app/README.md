@@ -35,8 +35,11 @@ recording made by the other side cannot find its file.
   Whisper the same value.
 - A person may have 50 recordings that are not text yet. The next stays on their phone.
 - The transcriber takes turns between people.
-- Audio that no recording points to is deleted after an hour. Do not point a transcriber with
-  another database at the same recordings folder: it would delete every file there.
+- Audio that no recording points to is moved to `.trash` in the recordings folder after a day,
+  and deleted 7 days after the move. If its recording turns up again before that, the file is put
+  back. When more of the day-old files are unclaimed than claimed (an empty, restored or wrong
+  database), none is moved and the transcriber logs how many. Still, do not point a transcriber
+  with another database at the same recordings folder.
 
 ## Checks
 

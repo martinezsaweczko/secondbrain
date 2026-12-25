@@ -27,7 +27,7 @@ export const reason = (err: unknown) => {
 	return e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown';
 };
 
-export async function run(job: queue.Job, options: WorkerOptions): Promise<void> {
+export async function run(job: queue.Job, options: WorkerOptions): Promise<'unavailable' | void> {
 	const { db, signal, leaseSeconds = queue.LEASE_SECONDS } = options;
 	const lost = new AbortController();
 	const renewal = setInterval(
@@ -66,8 +66,11 @@ export async function run(job: queue.Job, options: WorkerOptions): Promise<void>
 		if (lost.signal.aborted) return console.log(`[transcriber] ${job.id}: no longer ours`);
 		if (!(err instanceof WhisperError)) throw err;
 		console.warn(`[transcriber] ${job.id}: ${err.kind} (attempt ${job.attempts})`);
-		if (err.kind === 'unavailable') await queue.release(db, job, 15, 'waiting');
-		else await queue.fail(db, job, err.kind, err.kind === 'rejected' || err.kind === 'too-long');
+		if (err.kind === 'unavailable') {
+			await queue.release(db, job, 15, 'waiting');
+			return 'unavailable';
+		}
+		await queue.fail(db, job, err.kind, err.kind === 'rejected' || err.kind === 'too-long');
 	} finally {
 		clearInterval(renewal);
 	}
@@ -92,8 +95,8 @@ export async function work(options: WorkerOptions): Promise<void> {
 			down = !up;
 			if (down) await queue.markWaiting(db);
 			const job = up && !signal.aborted ? await queue.claim(db, options.leaseSeconds) : null;
-			if (job) await run(job, options);
-			else await pause();
+			// a busy Whisper would refuse the next job too: wait before trying one
+			if (!job || (await run(job, options)) === 'unavailable') await pause();
 		} catch (err) {
 			console.warn(`[transcriber] ${reason(err)}, will try again`);
 			await pause();

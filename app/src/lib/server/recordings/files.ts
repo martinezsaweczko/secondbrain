@@ -133,20 +133,61 @@ export async function sweepParts(dir: string, olderThanMs: number): Promise<void
 	}
 }
 
+/** Where unclaimed audio waits. Not a number, so nothing takes it for a person's folder. */
+export const TRASH = '.trash';
+export const TRASH_MS = 7 * 24 * 3600_000;
+
 /**
- * Removes finished audio that no recording points to: left by a crash or a lost database answer
- * between writing the file and writing its row. `referenced` says which of the files it is given
- * are in use; if it throws, nothing is removed.
+ * Finished audio that no recording points to (left by a crash or a lost database answer between
+ * writing the file and writing its row) is moved to the trash, and removed `TRASH_MS` after the
+ * move. A file whose row turns up again is put back.
+ *
+ * An empty, restored or wrong database looks the same as many such files. So when more of the
+ * old files are unclaimed than claimed, none is moved: keeping a stray file costs disk space,
+ * moving a wanted one can lose it. No minimum count, so this also holds for a single file.
+ *
+ * `referenced` says which of the files it is given are in use; if it throws, nothing changes.
  */
 export async function sweepOrphans(
 	dir: string,
 	olderThanMs: number,
 	referenced: (files: string[]) => Promise<string[]>
 ): Promise<void> {
-	const files = (await oldFiles(dir, olderThanMs)).filter((file) => RELATIVE.test(file));
-	for (let i = 0; i < files.length; i += 500) {
-		const batch = files.slice(i, i + 500);
-		const used = new Set(await referenced(batch));
-		for (const file of batch) if (!used.has(file)) await removeAudio(dir, file);
+	const trash = path.resolve(dir, TRASH);
+	const audio = async (root: string, age: number) =>
+		(await oldFiles(root, age)).filter((file) => RELATIVE.test(file));
+	const old = await audio(dir, olderThanMs);
+	const trashed = await audio(trash, -Infinity);
+	const expired = new Set(await audio(trash, TRASH_MS));
+
+	const all = [...old, ...trashed];
+	const used = new Set<string>();
+	for (let i = 0; i < all.length; i += 500) {
+		for (const file of await referenced(all.slice(i, i + 500))) used.add(file);
 	}
+
+	for (const file of trashed) {
+		if (used.has(file)) await move(path.join(trash, file), audioPath(dir, file));
+		else if (expired.has(file)) await removeAudio(trash, file);
+	}
+
+	const orphans = old.filter((file) => !used.has(file));
+	if (orphans.length > old.length - orphans.length) {
+		console.warn(
+			`[recordings] ${orphans.length} of ${old.length} old audio files have no recording: ` +
+				'none moved. Is this the right database?'
+		);
+		return;
+	}
+	for (const file of orphans) {
+		// the days in the trash count from now
+		const now = new Date();
+		await utimes(audioPath(dir, file), now, now);
+		await move(audioPath(dir, file), path.join(trash, file));
+	}
+}
+
+async function move(from: string, to: string): Promise<void> {
+	await mkdir(path.dirname(to), { recursive: true, mode: 0o700 });
+	await rename(from, to);
 }
