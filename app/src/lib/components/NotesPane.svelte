@@ -81,7 +81,7 @@
 					<span><Icon name="clock" /></span>
 					<div>
 						<strong>{t.queued}</strong>
-						{#if job.errorCode && job.errorCode !== 'vault'}
+						{#if job.errorCode && job.errorCode !== 'vault' && job.errorCode !== 'daily'}
 							<p class="soft small">{t.retrying}</p>
 						{/if}
 					</div>
@@ -98,6 +98,8 @@
 		</ol>
 		{#if job.errorCode === 'vault'}
 			<p>{t.vault}</p>
+		{:else if job.errorCode === 'daily'}
+			<p>{t.daily}</p>
 		{:else if job.unanswered}
 			<p>{t.unanswered}</p>
 		{:else if !undoing}

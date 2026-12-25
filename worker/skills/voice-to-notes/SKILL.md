@@ -30,7 +30,8 @@ The vault's `CLAUDE.md` and `templates/` set the conventions. Where they conflic
 
 ## Format
 
-- Plain Obsidian Markdown. No HTML, no images or embeds from the web, no code that runs (Dataview, Templater): such notes are refused.
+- Plain Obsidian Markdown. No HTML, no images or embeds from the web, no code that runs (Dataview, Templater). Links lead to `[[notes]]`, http, https or mailto only. Code blocks have no language, or `text`, `json`, `yaml` or `csv`. Other notes are refused.
+- Write e-mail addresses and @names exactly as they were said.
 - File name: English, lowercase with hyphens, specific, without a date. `kitchen-floor-options.md`, not `idea.md`.
 - Title (`#`): in the language of the note.
 - Frontmatter: the template's properties, plus `date`, `source: voice` and `tags`. Always include the tag `inbox`, then the type (`project`, `idea`, `person`, `research`) if one applies, and at most two `topic/...` tags. Reuse tags that exist in the vault. Tags are in English.

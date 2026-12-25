@@ -101,14 +101,17 @@ Built in `worker/`; see `worker/README.md`.
 
 - Claude never touches the vault. It works in a private copy without hidden folders, blocked folders and links. Code checks what it wrote and publishes it.
 - The notes are stored in MySQL before the first file is written. A retry continues with them, so a crash neither duplicates nor loses a note.
-- A note appears whole or not at all (hard link), and never replaces a file. If the name is taken, it becomes `name-2.md`.
+- A note appears whole or not at all (hard link), and never replaces a file. If the name is taken, it becomes `name-2.md`. A name that any note ever had is not used again (`note_names`, hashes only): after Undo, Obsidian Sync may still know the old note, and `guard.mjs` would refuse the new one as an older copy. After restoring an older database, some notes can get such a `-2` name, or be written again beside the first; that is harmless.
 - Undo runs in the worker and removes a note only if its hash is unchanged.
-- Notes that would load or run something in Obsidian are refused: web images, HTML, Dataview and Templater code. A clipping could otherwise make a note that sends data out when it is opened.
+- Claude Code reads files that a prompt mentions (`@/etc/passwd`) before any hook is asked. It only looks at the last block of a message, so that block is a fixed sentence and the transcript comes before it; mentions are also turned off by a setting. Tests check what the API receives. Look at this again when updating the SDK.
+- Notes that would load or run something in Obsidian are refused: web images, HTML, code blocks other than text, JSON, YAML and CSV, and links other than `[[notes]]`, http, https and mailto. A clipping could otherwise make a note that sends data out when it is opened.
 - `VAULT_OWNER_EMAIL` (web and worker) names the one person the vault belongs to. Other people's texts stay texts, and the app says so.
 - `BLOCKED_FOLDERS` (worker) hides folders from every tool. Notes elsewhere that mention a blocked folder are still readable.
 - `VAULT_NAME` (web) turns on "Open in Obsidian". Set it only once sync is two-way.
+- A vault without notes is an empty or wrong volume: the worker does nothing with it, and waits.
+- All runs of 24 hours together are limited (`NOTES_MAX_DAILY_RUNS` 40, `NOTES_MAX_DAILY_COST_USD` 5). A run is recorded before it starts; one of unknown cost counts as the most it may cost. An attempt that was interrupted after Claude started counts as well, so restarts cannot repeat it for ever. At the limit, texts wait and the app says so.
 - Cost, duration and tokens of each run are in `note_runs`. MySQL also keeps the text of each created note.
-- **`pull-only` sync does not send new notes to Obsidian.** They stay in the server's copy. Reaching the real vault needs `bidirectional`, which is the user's decision.
+- **`pull-only` sync does not send new notes to Obsidian.** They stay in the server's copy. Reaching the real vault needs `bidirectional`, which the user chose for daily use (2026-12-25).
 - Claude Code and the Agent SDK have no open-source licence, so the public image does not contain them. The worker installs the locked version into `/state/program` on first start and is not ready until then. It needs npm (`registry.npmjs.org`) for that. `/state` is not shared with `sync`, whose `/state` holds the Obsidian login.
 - The worker must run as user 10001, like `sync`, with one replica.
 
@@ -143,7 +146,7 @@ What the program does without guards, seen by running 0.0.14 against a local sta
 
 The server's copy only has to send new notes in `inbox/`, so that is all it may do:
 
-1. `gate.mjs` is loaded into the program and sees each message before it leaves. Changes and deletions outside `inbox/` end the program, and so do more than `SYNC_MAX_DELETES` (20) deletions in an hour or a message it does not understand. Only creating an empty folder is allowed elsewhere. In every other mode, and for `ob` started by hand, nothing may leave.
+1. `gate.mjs` is loaded into the program and sees each message before it leaves. Changes and deletions outside `inbox/` end the program, and so do more than `SYNC_MAX_DELETES` (20) deletions in an hour or a message it does not understand. The deletions are counted in `/state/deletions.json`, so a restart does not reset them. If that file is damaged, no deletion leaves until someone removes it. Only creating an empty folder is allowed elsewhere. In every other mode, and for `ob` started by hand, nothing may leave.
 2. `guard.mjs check` runs before a two-way start. It compares every file with the program's own list and refuses if one is missing, changed or unknown. In `inbox/`, new files and up to `SYNC_MAX_DELETES` missing ones are fine. This also catches a wrong volume, so there is no separate marker file.
 3. A download-only pass runs first and repairs files cut off by a crash. The check runs again after it.
 4. `/state/backups` gets a copy of the vault before the first two-way start of each day (`SYNC_BACKUPS`, 3 kept, 0 turns it off). Hidden files are not in it.
@@ -152,7 +155,9 @@ To allow changes outside `inbox/` later, change `rules.mjs` and think again abou
 
 If it refuses, it says which files. Check the volume first. If the vault itself is damaged, copy unsent notes out of `inbox/`, then run `once` with `SYNC_MODE=mirror-remote`: it makes the server's copy equal to Obsidian Sync, removes everything else and sends nothing.
 
-Limits: the lock against a second copy of the program is given up after 5 seconds without a sign of life, so only the deployment can guarantee a single one. Obsidian keeps old versions and deleted notes for 1 month on Standard, attachments for 2 weeks (https://obsidian.md/help/sync/version-history).
+A changed file in `inbox/` is refused as well. It could be allowed only by giving up the protection against an older copy of the vault, whose old notes in `inbox/` would replace newer ones: the program's list has one hash for each file and cannot tell which side is older. The worker avoids the case by never reusing a name.
+
+Limits: the lock against a second copy of the program is given up after 5 seconds without a sign of life, so only the deployment can guarantee a single one. After a hard kill the container waits for that lock, at most 15 seconds. Obsidian keeps old versions and deleted notes for 1 month on Standard, attachments for 2 weeks (https://obsidian.md/help/sync/version-history).
 
 Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes with `ReadWriteOncePod` and `Retain`; worker and sync in the same pod, both as user 10001; no liveness probe; `terminationGracePeriodSeconds: 60`.
 

@@ -3,6 +3,7 @@
  *
  *   node guard.mjs check [--before-download]   does the vault still match what was synced?
  *   node guard.mjs backup                      copy the vault, at most once a day
+ *   node guard.mjs wait                        until no other copy of the program holds the vault
  *
  * Obsidian Headless treats a file that it knows and does not find as deleted by the user, and
  * deletes it on every device. The same goes for older contents: they replace the newer ones. So the
@@ -179,13 +180,29 @@ function backup() {
 	console.log(`Vault copied to ${today}`);
 }
 
+/**
+ * The program holds the vault with a folder that it touches every second, and calls it abandoned
+ * after 5. After a hard kill the next start would come too early and fail.
+ */
+async function wait() {
+	const lock = path.join(VAULT, '.obsidian', '.sync.lock');
+	const age = () => Date.now() - (statSync(lock, { throwIfNoEntry: false })?.mtimeMs ?? 0);
+	const until = Date.now() + 15_000;
+	if (age() < 5500) console.log('Waiting for the last sync to let go of the vault...');
+	while (age() < 5500) {
+		if (Date.now() > until) throw new Refusal('Another sync is running on this vault.');
+		await new Promise((done) => setTimeout(done, 250));
+	}
+}
+
 try {
 	const [command, option] = process.argv.slice(2);
 	if (command === 'check') check(option === '--before-download');
 	else if (command === 'backup') backup();
-	else throw new Error('Use check or backup.');
+	else if (command === 'wait') await wait();
+	else throw new Error('Use check, backup or wait.');
 } catch (err) {
 	console.error(err instanceof Refusal ? err.message : err);
-	console.error('Two-way sync refused. Nothing was sent. See "Vault sync" in docs/design.md.');
+	console.error('Sync refused. Nothing was sent. See "Vault sync" in docs/design.md.');
 	process.exit(1);
 }

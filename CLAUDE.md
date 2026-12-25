@@ -30,6 +30,7 @@ Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin p
 
 ## Safety rules
 
-- Never write to the real vault in tests. Use a throwaway folder. The only exception is reading: the `sync` container may download the real vault (`David Notes`) in `pull-only` mode. Do not change `SYNC_MODE` without the user's explicit approval.
+- Never write to the real vault in tests. Use a throwaway folder. The only exception is reading: the `sync` container may download the real vault (`David Notes`) in `pull-only` mode.
+- In production, two-way sync (`SYNC_MODE=bidirectional`) is approved by the user (2026-12-25), with the guards in `sync/`: only `inbox/` may change. Do not loosen them, or use that mode in tests against the real vault, without the user's explicit approval. `pull-only` stays the default everywhere.
 - Never mount or edit `/home/david/Documents/David Notes`; the desktop app syncs it.
 - Never commit credentials. They go in Kubernetes Secrets.

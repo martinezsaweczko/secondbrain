@@ -280,4 +280,35 @@ describe('the upgrade from v0.2.0', () => {
 			rmSync(folder, { recursive: true, force: true });
 		}
 	}, 60_000);
+
+	it('from the first notes on: their names stay taken', async () => {
+		const folder = mkdtempSync(path.join(tmpdir(), 'sb-names-'));
+		const old = await createTestDb({ migrate: false });
+		try {
+			cpSync(migrationsFolder(), folder, { recursive: true });
+			const file = path.join(folder, 'meta/_journal.json');
+			const { entries } = JSON.parse(readFileSync(file, 'utf8'));
+			writeFileSync(file, JSON.stringify({ entries: entries.slice(0, 9) }));
+			await runMigrations(old.url, folder);
+			for (const statement of [
+				`INSERT INTO users (id, email, google_sub, status, created_at)
+				 VALUES (1, '${OWNER}', 'x', 'approved', NOW())`,
+				`INSERT INTO recordings (id, user_id, client_id, state, recorded_at, created_at, updated_at)
+				 VALUES ('r', 1, 'c', 'approved', NOW(), NOW(), NOW())`,
+				`INSERT INTO note_jobs (recording_id, state, requested_at, updated_at)
+				 VALUES ('r', 'done', NOW(), NOW())`,
+				`INSERT INTO notes (id, recording_id, position, file, title, content, sha256, created_at)
+				 VALUES ('n1', 'r', 0, 'floor.md', '', '', '', NOW()), ('n2', 'r', 1, 'Floor.md', '', '', '', NOW())`
+			]) {
+				await old.pool.query(statement);
+			}
+			await runMigrations(old.url);
+			expect(await queue.takeName(old.db, 'n1', 'floor.md')).toBe(true);
+			expect(await queue.takeName(old.db, 'n3', 'floor.md')).toBe(false);
+			expect(await queue.takeName(old.db, 'n3', 'grout.md')).toBe(true);
+		} finally {
+			await old.drop();
+			rmSync(folder, { recursive: true, force: true });
+		}
+	}, 60_000);
 });

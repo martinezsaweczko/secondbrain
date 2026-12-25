@@ -64,6 +64,20 @@
       "when": 1798236154582,
       "tag": "0008_note_runs",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1798242367512,
+      "tag": "0009_note_names",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1798242395592,
+      "tag": "0010_note_names_known",
+      "breakpoints": true
     }
   ]
 }

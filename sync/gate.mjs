@@ -9,15 +9,14 @@
  * message has no matching log line, as after an update of the program, it does not leave either.
  */
 import { writeSync } from 'node:fs';
+import { countDeletion } from './deletions.mjs';
 import { maxDeletes, mayChange } from './rules.mjs';
 
 const HARMLESS = new Set(['ping', 'init', 'pull']);
-const HOUR = 60 * 60 * 1000;
 const open = process.env.SYNC_GATE === 'inbox';
 const limit = maxDeletes();
 
 let announced = null;
-const deletions = [];
 
 const log = console.log;
 console.log = (...args) => {
@@ -39,10 +38,13 @@ function reasonToStop(message) {
 
 	if (message.deleted) {
 		if (!mayChange(path)) return `the deletion of ${path}`;
-		const now = Date.now();
-		while (deletions.length && deletions[0] < now - HOUR) deletions.shift();
-		if (deletions.push(now) > limit) return `more than ${limit} deletions in an hour (${path})`;
-		return null;
+		let count;
+		try {
+			count = countDeletion();
+		} catch (err) {
+			return `the deletion of ${path}, because the count of deletions cannot be kept (${err.message})`;
+		}
+		return count > limit ? `more than ${limit} deletions in an hour (${path})` : null;
 	}
 	// an empty folder does no harm, and one can stay behind after a rename on another device
 	return message.folder || mayChange(path) ? null : `a change to ${path}`;

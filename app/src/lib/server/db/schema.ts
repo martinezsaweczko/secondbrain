@@ -187,7 +187,20 @@ export const notes = mysqlTable(
 
 export type NoteRow = typeof notes.$inferSelect;
 
-/** What each run of Claude took. It holds no text. */
+/**
+ * Every name a note ever had in the vault, also after its recording was undone or discarded. The
+ * worker never uses a name twice: Obsidian Sync may still know the old note, and a new one in its
+ * place looks like a restored backup, which stops the sync. Only a hash, so that nothing readable
+ * stays of a discarded text.
+ */
+export const noteNames = mysqlTable('note_names', {
+	/** SHA-256 of the name in lower case. */
+	name: char('name', { length: 64 }).primaryKey(),
+	/** The note that has it, so that a retry gets the same name. No foreign key: this outlives it. */
+	noteId: char('note_id', { length: 36 }).notNull()
+});
+
+/** What each run of Claude took, recorded before it starts. It holds no text. */
 export const noteRuns = mysqlTable(
 	'note_runs',
 	{
@@ -196,7 +209,7 @@ export const noteRuns = mysqlTable(
 			.notNull()
 			.references(() => recordings.id, { onDelete: 'cascade' }),
 		model: varchar('model', { length: 100 }).notNull(),
-		/** `ok` or an error code. */
+		/** `started` until it ends, so for good if the worker died. Then `ok` or an error code. */
 		outcome: varchar('outcome', { length: 32 }).notNull(),
 		durationMs: int('duration_ms').notNull(),
 		/** Null when the run was cut off before Claude Code reported it. */

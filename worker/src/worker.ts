@@ -28,6 +28,13 @@ export const reason = (err: unknown) => {
 
 const log = (id: string, text: string) => console.log(`[worker] ${id}: ${text}`);
 
+/** The daily limit is reached. The job waits, and is looked at again after this many seconds. */
+class LimitReached extends Error {}
+const LIMIT_WAIT_SECONDS = 10 * 60;
+
+/** Told to stop after Claude had started: that was an attempt, and it cost money. */
+class Interrupted extends Error {}
+
 /** The job is somebody else's now. Nothing more may be done for it. */
 class Lost extends Error {}
 
@@ -51,13 +58,20 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 		cacheReadTokens: null,
 		cacheWriteTokens: null
 	};
-	let asked = false;
+	let runId: number | null = null;
 	try {
 		const copy = await vault.snapshot(settings.vaultDir, path.join(dir, 'vault'), settings.blocked);
 		if (copy.unknownBlocked) {
 			console.warn(`[worker] ${copy.unknownBlocked} blocked folder(s) are not in the vault`);
 		}
-		asked = true;
+		const begun = await queue.startRun(db, job, settings.model, {
+			runs: settings.maxDailyRuns,
+			costUsd: settings.maxDailyCostUsd,
+			runCostUsd: settings.maxCostUsd
+		});
+		if (begun === 'limit') throw new LimitReached();
+		if (begun === 'lost') throw new Lost();
+		runId = begun;
 		const { drafts, suggestions, refused } = await (options.ask ?? write)(
 			settings,
 			{
@@ -79,12 +93,12 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 				: err instanceof Lost
 					? 'lost'
 					: 'error';
-		throw err;
+		throw runId !== null && run.outcome === 'stopped' ? new Interrupted() : err;
 	} finally {
-		if (asked) {
+		if (runId !== null) {
 			run.durationMs = Date.now() - started;
 			await queue
-				.recordRun(db, job, run)
+				.endRun(db, runId, run)
 				.catch((err) => console.warn(`[worker] run not recorded (${reason(err)})`));
 			log(
 				job.id,
@@ -104,9 +118,15 @@ async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: Worke
 		for (let tries = 0; ; tries++) {
 			// right before touching the vault, and only for as long as the job is ours
 			await ours(queue.renew(db, job, leaseSeconds));
-			if ((await vault.publish(settings.vaultDir, note)) === 'published') break;
+			// a name that any note ever had is not used again (see `note_names`)
+			if (
+				(await queue.takeName(db, note.id, note.file)) &&
+				(await vault.publish(settings.vaultDir, note)) === 'published'
+			) {
+				break;
+			}
 			if (tries === 50) throw new vault.VaultError('no free name');
-			note.file = vault.nextName(note.file);
+			note.file = vault.nextName(note.file, tries < 20 ? undefined : note.id);
 			await ours(queue.setNote(db, job, note.id, { file: note.file }));
 		}
 		await ours(queue.setNote(db, job, note.id, { status: 'published' }));
@@ -149,14 +169,20 @@ export async function run(job: queue.NoteJob, options: WorkerOptions): Promise<v
 		log(job.id, job.kind === 'undo' ? 'undone' : 'notes created');
 	} catch (err) {
 		if (err instanceof Lost || lost.signal.aborted) return log(job.id, 'no longer ours');
-		if (signal.aborted) return void (await queue.release(db, job));
+		if (signal.aborted) {
+			return void (await queue.release(db, job, { counted: err instanceof Interrupted }));
+		}
+		if (err instanceof LimitReached) {
+			log(job.id, 'waits: the limit of runs or dollars in 24 hours is reached');
+			return void (await queue.release(db, job, { delay: LIMIT_WAIT_SECONDS, error: 'daily' }));
+		}
 		if (err instanceof ClaudeError) {
 			log(job.id, `${err.kind} (attempt ${job.attempts})`);
 			return void (await queue.fail(db, job, err.kind, err.permanent));
 		}
 		if (err instanceof vault.VaultError) {
 			log(job.id, 'the vault is not available');
-			return void (await queue.release(db, job, 60, 'vault'));
+			return void (await queue.release(db, job, { delay: 60, error: 'vault' }));
 		}
 		log(job.id, `${reason(err)} (attempt ${job.attempts})`);
 		await queue.fail(db, job, 'error');

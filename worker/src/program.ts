@@ -7,14 +7,17 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
 	copyFile,
+	lstat,
 	mkdir,
 	mkdtemp,
 	readdir,
 	readFile,
+	readlink,
 	realpath,
 	rename,
 	rm,
-	stat
+	stat,
+	writeFile
 } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -72,6 +75,35 @@ async function check(dir: string, signal: AbortSignal) {
 
 const url = (dir: string) => JSON.stringify(pathToFileURL(path.join(dir, SDK, 'sdk.mjs')).href);
 
+/** Hashes of all files as they were installed. */
+const RECORD = 'installed.sha256';
+
+/** One hash over every name, link, permission to run, and content. About a second for 400 MB. */
+async function digest(dir: string): Promise<string> {
+	const total = createHash('sha256');
+	const entries = await readdir(dir, { recursive: true, withFileTypes: true });
+	const names = entries
+		.map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)))
+		.filter((name) => name !== RECORD)
+		.sort();
+	for (const name of names) {
+		const file = path.join(dir, name);
+		const info = await lstat(file);
+		const content = info.isSymbolicLink()
+			? `link ${await readlink(file)}`
+			: info.isFile()
+				? createHash('sha256')
+						.update(await readFile(file))
+						.digest('hex')
+				: 'folder';
+		total.update(JSON.stringify([name, info.mode & 0o111, content]));
+	}
+	return total.digest('hex');
+}
+
+const untouched = async (dir: string) =>
+	(await readFile(path.join(dir, RECORD), 'utf8').catch(() => '')) === (await digest(dir));
+
 export interface ProgramOptions {
 	/** Where installed versions are kept. */
 	programDir: string;
@@ -117,16 +149,21 @@ export async function ensureProgram(options: ProgramOptions): Promise<string | n
 		try {
 			await mkdir(programDir, { recursive: true, mode: 0o700 });
 			if (await exists(target)) {
-				const usable = await works(target, signal).then(
-					() => true,
-					() => false
-				);
+				// compared before any of it runs
+				const usable =
+					(await untouched(target)) &&
+					(await works(target, signal).then(
+						() => true,
+						() => false
+					));
 				if (signal.aborted) return null;
 				if (usable) {
 					await clear(programDir, path.basename(target));
 					return target;
 				}
-				console.warn('[worker] the installed Claude Code does not run: installing it again');
+				console.warn(
+					'[worker] the installed Claude Code was changed or does not run: installing it again'
+				);
 				await rm(target, { recursive: true, force: true });
 			}
 			await clear(programDir, null);
@@ -135,6 +172,7 @@ export async function ensureProgram(options: ProgramOptions): Promise<string | n
 			for (const file of FILES) await copyFile(path.join(source, file), path.join(staging, file));
 			await put(staging, signal);
 			await works(staging, signal);
+			await writeFile(path.join(staging, RECORD), await digest(staging));
 			// on disk before it gets its name, so that a power cut cannot leave half of it
 			await exec('sync', ['-f', staging]);
 			await rename(staging, target);

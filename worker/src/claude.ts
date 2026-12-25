@@ -2,7 +2,11 @@
 import { randomBytes } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { HookCallback, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+	HookCallback,
+	SDKResultMessage,
+	SDKUserMessage
+} from '@anthropic-ai/claude-agent-sdk';
 import { parseNote } from '../../app/src/lib/server/notes/note.ts';
 import type { Draft, Run } from '../../app/src/lib/server/notes/queue.ts';
 import { createGate, noteProblem, TOOLS } from './gate.ts';
@@ -52,6 +56,27 @@ export function when(date: Date, timeZone: string): string {
 /** Text between marks it cannot contain, because they are made up for each run. */
 const fenced = (name: string, mark: string, text: string) =>
 	`<${name}-${mark}>\n${text}\n</${name}-${mark}>`;
+
+/**
+ * Claude Code reads files that a prompt mentions (`@notes/x.md`, `@/etc/passwd`) and runs commands
+ * (`/compact`) before any hook is asked. It looks for them in the last block of the message only,
+ * so that one is always the same sentence, and everything from outside goes in the block before
+ * it. CLAUDE_CODE_DISABLE_ATTACHMENTS below turns mentions off as well; either is enough. The text
+ * itself stays as it was said, e-mail addresses and @names included.
+ */
+export async function* prompt(untrusted: string): AsyncGenerator<SDKUserMessage> {
+	yield {
+		type: 'user',
+		parent_tool_use_id: null,
+		message: {
+			role: 'user',
+			content: [
+				{ type: 'text', text: untrusted },
+				{ type: 'text', text: 'Turn this transcript into notes.' }
+			]
+		}
+	};
+}
 
 function systemPrompt(conventions: string, mark: string): string {
 	return `You turn the transcript of a voice recording into notes in a person's Obsidian vault. You work alone: nobody can answer questions.
@@ -130,11 +155,16 @@ export async function write(settings: Settings, request: Request, run: Run): Pro
 	const hook: HookCallback = async (input) => {
 		const call = input as { tool_name?: string; tool_input?: unknown };
 		const reason = gate.check(String(call.tool_name), call.tool_input);
+		// a skill's arguments become part of its text, where mentions and commands would count again
+		const bare = call.tool_name === 'Skill' && {
+			updatedInput: { skill: (call.tool_input as { skill?: unknown } | null)?.skill }
+		};
 		return {
 			hookSpecificOutput: {
 				hookEventName: 'PreToolUse',
 				permissionDecision: reason === null ? 'allow' : 'deny',
-				permissionDecisionReason: reason ?? 'ok'
+				permissionDecisionReason: reason ?? 'ok',
+				...(reason === null && bare)
 			}
 		};
 	};
@@ -150,10 +180,10 @@ export async function write(settings: Settings, request: Request, run: Run): Pro
 	let apiError: string | null = null;
 	try {
 		const messages = query({
-			prompt: `Turn this transcript into notes.
-Recorded: ${when(request.recordedAt, request.timezone)}.
-
-${fenced('transcript', mark, request.transcript)}`,
+			prompt: prompt(
+				`Recorded: ${when(request.recordedAt, request.timezone)}.\n\n` +
+					fenced('transcript', mark, request.transcript)
+			),
 			options: {
 				cwd: copy,
 				model: settings.model,
@@ -183,6 +213,8 @@ ${fenced('transcript', mark, request.transcript)}`,
 					TZ: request.timezone,
 					ANTHROPIC_API_KEY: settings.apiKey,
 					...(settings.apiUrl && { ANTHROPIC_BASE_URL: settings.apiUrl }),
+					CLAUDE_CODE_DISABLE_ATTACHMENTS: '1',
+					CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1',
 					CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
 					CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
 					DISABLE_AUTOUPDATER: '1',

@@ -230,6 +230,8 @@ export const strings = {
 		away: 'You can close this and come back. The notes will show up here.',
 		vault:
 			'The vault can’t be reached right now. Your text is kept, and the notes are written when it’s back.',
+		daily:
+			'Today’s limit for writing notes is reached. Your text is saved, and the notes will be written by themselves when there is room again, within 24 hours.',
 		unanswered:
 			'The part that works on your vault isn’t answering. Nothing is lost: it goes on when it’s back.',
 		undoTitle: 'Removing the notes',

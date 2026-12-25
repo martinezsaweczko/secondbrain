@@ -74,6 +74,11 @@ jobs:
           pnpm test
           pnpm audit --prod
 
+      # needs only Node: a stand-in takes the place of Obsidian Headless
+      - name: Vault sync
+        working-directory: sync
+        run: node --test
+
   image:
     if: github.event_name != 'pull_request'
     needs: test

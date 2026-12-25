@@ -107,12 +107,10 @@ describe('publishing', () => {
 		}
 		writeFileSync(path.join(home, 'inbox/Capital.md'), 'x');
 		assert.equal(await vault.publish(home, planned('capital.md')), 'taken');
-		assert.deepEqual(['a.md', 'a-2.md', 'a-9.md', 'to-2026.md'].map(vault.nextName), [
-			'a-2.md',
-			'a-3.md',
-			'a-10.md',
-			'to-2026-2.md'
-		]);
+		assert.deepEqual(
+			['a.md', 'a-2.md', 'a-9.md', 'to-2026.md'].map((file) => vault.nextName(file)),
+			['a-2.md', 'a-3.md', 'a-10.md', 'to-2026-2.md']
+		);
 	});
 
 	it('never replaces a note that appears at the same moment', async () => {
@@ -176,6 +174,28 @@ describe('publishing', () => {
 		await vault.sweepMarkers(home, async () => new Set([kept.id]));
 		assert.equal(markers().length, 2);
 		assert.ok(existsSync(marker(kept.id, 'done')));
+	});
+});
+
+describe('a vault without notes', () => {
+	it('is not touched: it says nothing about the real one', async () => {
+		const note = planned();
+		await vault.publish(home, note);
+		const empty = path.join(dir, 'empty');
+		mkdirSync(path.join(empty, '.obsidian'), { recursive: true });
+		writeFileSync(path.join(empty, '.obsidian/hidden.md'), 'x');
+		await assert.rejects(vault.remove(empty, note), vault.VaultError);
+		await assert.rejects(vault.publish(empty, planned('b.md')), vault.VaultError);
+		assert.deepEqual(readdirSync(empty), ['.obsidian']);
+	});
+
+	it('except when the note being undone was the only one', async () => {
+		const alone = path.join(dir, 'alone');
+		const note = planned();
+		mkdirSync(path.join(alone, 'inbox'), { recursive: true });
+		mkdirSync(path.join(alone, vault.MARKERS));
+		writeFileSync(path.join(alone, vault.MARKERS, `${note.id}.undo`), note.content);
+		assert.equal(await vault.remove(alone, note), 'removed');
 	});
 });
 

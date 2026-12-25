@@ -11,6 +11,7 @@ import {
 	readFileSync,
 	renameSync,
 	rmSync,
+	utimesSync,
 	writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -270,6 +271,63 @@ test('gate: stops when many notes vanish from inbox/ while running', () => {
 	assert.equal(result.status, 1);
 	assert.match(result.output, /more than 2 deletions/);
 	assert.equal(sent().length, 2);
+});
+
+test('gate: a restart does not give another allowance of deletions', () => {
+	const two = [remove('inbox/1.md'), remove('inbox/2.md')];
+	assert.equal(send(two, { SYNC_MAX_DELETES: '3' }).status, 0);
+	const again = send(two, { SYNC_MAX_DELETES: '3' });
+	assert.equal(again.status, 1);
+	assert.match(again.output, /more than 3 deletions/);
+	assert.equal(sent().length, 3);
+	// and once stopped, it stays stopped
+	assert.equal(send(two, { SYNC_MAX_DELETES: '3' }).status, 1);
+	assert.equal(sent().length, 3);
+});
+
+test('gate: deletions of more than an hour ago no longer count, a changed clock does not help', () => {
+	const file = path.join(state, 'deletions.json');
+	const minutes = (n) => Date.now() + n * 60_000;
+	writeFileSync(file, JSON.stringify([minutes(-90), minutes(-61), minutes(-5)]));
+	assert.equal(send([remove('inbox/1.md')], { SYNC_MAX_DELETES: '2' }).status, 0);
+	writeFileSync(file, JSON.stringify([minutes(600), minutes(600)]));
+	assert.equal(send([remove('inbox/1.md')], { SYNC_MAX_DELETES: '2' }).status, 1);
+});
+
+for (const [name, spoil] of [
+	['damaged', (file) => writeFileSync(file, '[17')],
+	['of another form', (file) => writeFileSync(file, '{"count":0}')],
+	['impossible to write', (file) => mkdirSync(`${file}.new`)]
+]) {
+	test(`gate: no deletion leaves when their count is ${name}`, () => {
+		spoil(path.join(state, 'deletions.json'));
+		const result = send([upload('inbox/new.md'), remove('inbox/first.md')]);
+		assert.equal(result.status, 1);
+		assert.match(result.output, /count of deletions cannot be kept/);
+		assert.deepEqual(sent(), ['sent push inbox/new.md']);
+	});
+}
+
+for (const SYNC_MODE of ['pull-only', 'bidirectional']) {
+	test(`waits for the lock of a killed sync: ${SYNC_MODE}`, () => {
+		const lock = path.join(vault, '.obsidian/.sync.lock');
+		mkdirSync(lock, { recursive: true });
+		const before = Date.now();
+		const result = run('run', { SYNC_MODE });
+		assert.equal(result.status, 0, result.output);
+		assert.match(result.output, /Waiting for the last sync/);
+		assert.ok(Date.now() - before > 5000, 'started while the lock was still fresh');
+	});
+}
+
+test('gives up when another sync keeps the lock', () => {
+	const lock = path.join(vault, '.obsidian/.sync.lock');
+	mkdirSync(lock, { recursive: true });
+	const later = Date.now() / 1000 + 3600;
+	utimesSync(lock, later, later);
+	const result = run('run');
+	refused(result, /Another sync is running/);
+	assert.deepEqual(calls(), []);
 });
 
 test('gate: nothing leaves in pull-only mode, whatever the program does', () => {

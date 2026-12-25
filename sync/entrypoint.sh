@@ -41,6 +41,7 @@ apply_mode() {
 # Two-way sync starts with a download only: it brings the vault up to date and repairs files that
 # were cut off by a crash, which a two-way sync would send to the other devices.
 sync_vault() {
+	node "$HERE/guard.mjs" wait
 	if [ "$MODE" = bidirectional ]; then
 		apply_mode pull-only
 		node "$HERE/guard.mjs" check --before-download

@@ -120,6 +120,8 @@ services:
       - test-vault:/vault
 
   # A copy of the Obsidian vault. Only starts when asked for: podman compose --profile vault up sync
+  # By default it only downloads. SYNC_MODE=bidirectional also sends what changed in inbox/ to the
+  # real vault, with the guards described under "Vault sync" in docs/design.md.
   # Never mount a folder that the desktop app also syncs.
   sync:
     profiles: ["vault"]
@@ -131,7 +133,9 @@ services:
     environment:
       SYNC_VAULT: David Notes
       SYNC_DEVICE: secondBrain (test)
-      SYNC_MODE: ${SYNC_MODE:-pull-only} # only download: the real vault cannot be changed
+      SYNC_MODE: ${SYNC_MODE:-pull-only}
+      SYNC_MAX_DELETES: ${SYNC_MAX_DELETES:-20} # in an hour, two-way only
+      SYNC_BACKUPS: ${SYNC_BACKUPS:-3} # days kept in /state/backups, two-way only
     volumes:
       - vault:/vault
       - sync-state:/state

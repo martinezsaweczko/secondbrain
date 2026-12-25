@@ -128,8 +128,9 @@ export async function removeCopy(dir: string): Promise<void> {
 	await rm(dir, { recursive: true, force: true });
 }
 
-/** `name.md`, then `name-2.md`, `name-3.md`... */
-export const nextName = (file: string) => {
+/** `name.md`, then `name-2.md`, `name-3.md`... With an id: a name that is surely free. */
+export const nextName = (file: string, id?: string) => {
+	if (id) return `${file.slice(0, 80).replace(/(?:-\d+)?(?:\.md)?$/, '')}-${id.slice(0, 8)}.md`;
 	const [, base, n] = /^(.*?)(?:-(\d{1,2}))?\.md$/.exec(file)!;
 	return `${base}-${n ? Number(n) + 1 : 2}.md`;
 };
@@ -141,10 +142,29 @@ export interface Planned {
 	sha256: string;
 }
 
-async function places(vaultDir: string) {
+/** Is there any note? Hidden folders do not count: they can be all that is left. */
+async function hasNotes(dir: string): Promise<boolean> {
+	const entries = (await readdir(dir, { withFileTypes: true })).filter(
+		(entry) => !entry.name.startsWith('.')
+	);
+	if (entries.some((entry) => entry.isFile() && /\.md$/i.test(entry.name))) return true;
+	for (const entry of entries) {
+		if (entry.isDirectory() && (await hasNotes(path.join(dir, entry.name)))) return true;
+	}
+	return false;
+}
+
+/**
+ * The folders to work in. A vault without notes is a volume that is empty, wrong or not downloaded
+ * yet: nothing found or missing there says anything about the real one.
+ */
+async function places(vaultDir: string, moved?: string) {
 	const root = await realpath(vaultDir).catch(() => {
 		throw new VaultError('no vault');
 	});
+	// `moved`: this marker holds a note, perhaps the only one, that was taken out a moment ago
+	const known = moved && (await lstatOrNull(path.join(root, MARKERS, moved)));
+	if (!known && !(await hasNotes(root))) throw new VaultError('empty vault');
 	const inbox = await realFolder(root, INBOX);
 	return { inbox, markers: await realFolder(root, MARKERS) };
 }
@@ -200,7 +220,7 @@ export async function remove(
 	vaultDir: string,
 	note: Planned
 ): Promise<'removed' | 'changed' | 'missing'> {
-	const { inbox, markers } = await places(vaultDir);
+	const { inbox, markers } = await places(vaultDir, `${note.id}.undo`);
 	const target = path.join(inbox, note.file);
 	const aside = path.join(markers, `${note.id}.undo`);
 	const same = async (file: string) => sha256(await readPlain(file)) === note.sha256;

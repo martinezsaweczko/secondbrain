@@ -1,6 +1,15 @@
 /** Installing Claude Code at start, with a stand-in for pnpm. The smoke test uses the real one. */
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -98,6 +107,29 @@ describe('the installed program', () => {
 		assert.equal(await ensure(), first);
 		assert.equal(installs.length, 2);
 	});
+
+	for (const [name, change] of [
+		['changed', (at: string) => writeFileSync(path.join(at, 'claude'), 'other')],
+		['made to run', (at: string) => chmodSync(path.join(at, 'claude'), 0o755)],
+		['joined by another', (at: string) => writeFileSync(path.join(at, 'extra.js'), '')],
+		[
+			'swapped for a link',
+			(at: string) => {
+				rmSync(path.join(at, 'claude'));
+				symlinkSync('/etc/hostname', path.join(at, 'claude'));
+			}
+		],
+		['without its record', (at: string) => rmSync(path.join(at, 'installed.sha256'))]
+	] as const) {
+		it(`is installed again when a file was ${name}, before any of it runs`, async () => {
+			const first = (await ensure())!;
+			change(first);
+			const ran: string[] = [];
+			await ensure({ check: async (at) => void ran.push(path.basename(at)) });
+			assert.equal(installs.length, 2);
+			assert.ok(!ran.includes(path.basename(first)), 'the changed one was run');
+		});
+	}
 
 	it('leaves nothing behind when the worker is stopped meanwhile', async () => {
 		const stop = new AbortController();

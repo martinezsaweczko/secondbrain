@@ -39,6 +39,11 @@ export function readSettings(env: Env) {
 	if (env.NOTES_TIMEZONE && !validTimezone(env.NOTES_TIMEZONE)) {
 		throw new Error('NOTES_TIMEZONE is not a known time zone.');
 	}
+	const maxCostUsd = positive(env, 'NOTES_MAX_COST_USD', 0.5);
+	const maxDailyCostUsd = positive(env, 'NOTES_MAX_DAILY_COST_USD', 5);
+	if (maxCostUsd > maxDailyCostUsd) {
+		throw new Error('NOTES_MAX_DAILY_COST_USD must allow at least one run of NOTES_MAX_COST_USD.');
+	}
 	const vaultDir = path.resolve(env.VAULT_DIR || '/vault');
 	const programDir = env.PROGRAM_DIR ? path.resolve(env.PROGRAM_DIR) : null;
 	if (programDir && (within(vaultDir, programDir) || within(programDir, vaultDir))) {
@@ -62,7 +67,10 @@ export function readSettings(env: Env) {
 		timezone: env.NOTES_TIMEZONE || 'UTC',
 		model: env.NOTES_MODEL || 'claude-sonnet-5-6',
 		maxTurns: Math.ceil(positive(env, 'NOTES_MAX_TURNS', 30)),
-		maxCostUsd: positive(env, 'NOTES_MAX_COST_USD', 0.5),
+		maxCostUsd,
+		/** For all runs of the last 24 hours together. At the limit, texts wait. */
+		maxDailyRuns: Math.floor(positive(env, 'NOTES_MAX_DAILY_RUNS', 40)),
+		maxDailyCostUsd,
 		maxSeconds: positive(env, 'NOTES_MAX_SECONDS', 300),
 		port: env.PORT ? Number(env.PORT) : null
 	};

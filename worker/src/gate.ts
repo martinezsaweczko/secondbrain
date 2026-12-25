@@ -43,15 +43,46 @@ const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
 /** Names Windows cannot store; the vault may sync to one. */
 const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)\.md$/;
 
-/** Things that would load or run something when the note is opened in Obsidian. */
+/** Code blocks of these languages are shown as text by Obsidian and its common plugins. */
+const INERT = /^[ \t]*(?:text|txt|plaintext|json|yaml|csv)?[ \t]*$/;
+const SCHEME = /^(?:https?:\/\/|mailto:)/i;
+
+/** Things that would load or run something, now or when clicked, in Obsidian. */
 const ACTIVE: [RegExp, string][] = [
 	[/!\[(?!\[)/, 'images from outside the vault'],
-	[/!\[\[\s*[a-z][a-z0-9+.-]*:/i, 'embeds from outside the vault'],
-	[/<(?!https?:\/\/)[/!?]?[a-z]/i, 'HTML'],
-	[/(?:`{3,}|~{3,})\s*\{?\s*(?:dataview|js\b|javascript|templater|run-)/i, 'code that runs'],
+	[/\[\[\s*[a-z][a-z0-9+.-]{0,30}:/i, 'links or embeds from outside the vault in [[ ]]'],
+	[/<(?!https?:\/\/|mailto:|[\w.+-]+@[\w.-]+>)[/!?]?[a-z]/i, 'HTML'],
 	[/`\s*\$?=/, 'inline queries'],
-	[/<%/, 'template commands']
+	[/`\s*(?:INPUT|VIEW|BUTTON)\[/, 'buttons'],
+	[/<%/, 'template commands'],
+	[/\\(?:href|url|require|class|cssId|style)\s*\{/, 'commands in formulas'],
+	[/(?:javascript|vbscript):\S/i, 'links that run code'],
+	[/\b(?!https?:)[a-z][a-z0-9+.-]{0,30}:\/\//i, 'addresses other than http, https and mailto']
 ];
+
+/** Where each Markdown link leads: `[a](here)` and `[a]: here`. Not footnotes, not `[[a]]: b`. */
+function* destinations(text: string): Generator<string> {
+	const start = /^[\s<]*/;
+	for (const { index } of text.matchAll(/\]\(/g)) yield text.slice(index + 2).replace(start, '');
+	for (const { index } of text.matchAll(/\]:/g)) {
+		const before = text.slice(Math.max(0, index - 200), index);
+		if (/(^|[^\\])\]$/.test(before) || /(^|[^\\])\[\^[^\s[\]]+$/.test(before)) continue;
+		yield text.slice(index + 2).replace(start, '');
+	}
+}
+
+function activeContent(text: string): string | null {
+	for (const [pattern, what] of ACTIVE) if (pattern.test(text)) return what;
+	// every fence, wherever it is: in a list, a quote, or unfinished
+	for (const line of text.split(/\r\n?|\n/)) {
+		const fence = /(?:`{3,}|~{3,})(.*)$/.exec(line);
+		if (fence && !INERT.test(fence[1])) return 'code blocks other than text, json, yaml or csv';
+	}
+	for (const to of destinations(text)) {
+		if (!SCHEME.test(to)) return 'links other than [[notes]], http, https and mailto';
+	}
+	return null;
+}
 
 export const allowedName = (file: string) =>
 	NAME.test(file) && !DEVICE.test(file) && file.length <= 100;
@@ -65,10 +96,8 @@ export function noteProblem(content: unknown, secret: string): string | null {
 		return 'The note has characters that are not text.';
 	}
 	if (secret && content.includes(secret)) return 'The note holds a secret.';
-	for (const [pattern, what] of ACTIVE) {
-		if (pattern.test(content)) return `Notes may not hold ${what}. Write it as plain Markdown.`;
-	}
-	return null;
+	const what = activeContent(content);
+	return what && `Notes may not hold ${what}. Write it as plain Markdown.`;
 }
 
 const hidden = (relative: string) => relative.split(path.sep).some((part) => part.startsWith('.'));

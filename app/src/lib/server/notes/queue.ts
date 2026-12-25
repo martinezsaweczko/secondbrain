@@ -6,7 +6,7 @@
  * No duplicates: the notes are stored (`plan`) before the first file is written. From then on an
  * attempt only publishes what was planned; it never asks Claude again.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
 import { noteJobs, noteRuns, notes, recordings, type NoteRow } from '../db/schema.ts';
@@ -143,6 +143,19 @@ export async function setNote(
 	return affected(result) > 0;
 }
 
+/**
+ * Makes this name the note's own, for good. False when another note has or ever had it, whatever
+ * became of that note.
+ */
+export async function takeName(db: Db, id: string, file: string): Promise<boolean> {
+	const name = createHash('sha256').update(file.toLowerCase()).digest('hex');
+	await db.execute(sql`INSERT IGNORE INTO note_names (name, note_id) VALUES (${name}, ${id})`);
+	const [rows] = (await db.execute(
+		sql`SELECT note_id AS id FROM note_names WHERE name = ${name}`
+	)) as unknown as [{ id: string }[]];
+	return rows[0]?.id === id;
+}
+
 async function end(
 	db: Db,
 	job: NoteJob,
@@ -179,11 +192,18 @@ export function fail(db: Db, job: NoteJob, error: string, permanent = false) {
 		: end(db, job, { state: 'queued', error, delay: retryDelaySeconds(job.attempts) });
 }
 
-/** Gives the job back without counting the attempt: it was not the text's fault. */
-export const release = (db: Db, job: NoteJob, delay = 0, error: string | null = null) =>
+/**
+ * Gives the job back without counting the attempt: it was not the text's fault. `counted`: Claude
+ * had started, and an attempt that cost money counts whatever ended it.
+ */
+export const release = (
+	db: Db,
+	job: NoteJob,
+	{ delay = 0, error = null as string | null, counted = false } = {}
+) =>
 	end(db, job, {
 		state: job.kind === 'undo' ? 'undoing' : 'queued',
-		giveBack: true,
+		giveBack: !counted,
 		delay,
 		error
 	});
@@ -211,14 +231,45 @@ export interface Run {
 	cacheWriteTokens: number | null;
 }
 
+/** What all runs of the last 24 hours together may take. */
+export interface DailyLimit {
+	runs: number;
+	costUsd: number;
+	/** The most one run may cost. Counted for a run whose cost is not known. */
+	runCostUsd: number;
+}
+
+/**
+ * Records a run before it starts, so that one that is cut off counts too. 'limit' when it might
+ * go over the daily limit, 'lost' when the job is no longer ours.
+ */
+export async function startRun(
+	db: Db,
+	job: NoteJob,
+	model: string,
+	limit: DailyLimit
+): Promise<number | 'limit' | 'lost'> {
+	const recent = sql`FROM (SELECT cost_usd FROM note_runs
+		WHERE created_at > TIMESTAMPADD(HOUR, -24, UTC_TIMESTAMP(3))) recent`;
+	const result = (await db.execute(sql`
+		INSERT INTO note_runs (recording_id, model, outcome, duration_ms, created_at)
+		SELECT j.recording_id, ${model}, 'started', 0, ${now} FROM note_jobs j
+		WHERE ${held(job)}
+		  AND (SELECT COUNT(*) ${recent}) < ${limit.runs}
+		  AND (SELECT COALESCE(SUM(COALESCE(cost_usd, ${limit.runCostUsd})), 0) ${recent})
+		      + ${limit.runCostUsd} <= ${limit.costUsd}`)) as unknown as [
+		{ affectedRows: number; insertId: number }
+	];
+	if (affected(result) > 0) return result[0].insertId;
+	return (await renew(db, job)) ? 'limit' : 'lost';
+}
+
 /** What a run took is recorded whether or not its result was used. */
-export async function recordRun(db: Db, job: NoteJob, run: Run) {
-	await db.insert(noteRuns).values({
-		...run,
-		recordingId: job.id,
-		costUsd: run.costUsd === null ? null : run.costUsd.toFixed(6),
-		createdAt: new Date()
-	});
+export async function endRun(db: Db, id: number, run: Run) {
+	await db
+		.update(noteRuns)
+		.set({ ...run, costUsd: run.costUsd === null ? null : run.costUsd.toFixed(6) })
+		.where(eq(noteRuns.id, id));
 }
 
 /** Which of these notes may still need their marker in the vault (see the worker's vault.ts). */
