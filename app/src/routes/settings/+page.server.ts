@@ -2,7 +2,7 @@ import { groupByStatus, listUsers } from '#lib/server/admin/users.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
 import { cutoff, isPeriod } from '#lib/history.ts';
-import { count, keepFor, removeAll } from '#lib/server/history/repo.ts';
+import { count, keepFor, list, removeAll } from '#lib/server/history/repo.ts';
 import { periodOf } from '#lib/server/history/view.ts';
 import { requireUser } from '#lib/server/recordings/guard.ts';
 import { strings } from '#lib/strings.ts';
@@ -36,8 +36,11 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const admin = user.role === 'admin';
 	const [months, total] = await Promise.all([periodOf(db(), user.id), count(db(), user.id)]);
 
+	// one whose Undo failed half-way is listed, and stays until that is settled
+	const stuck = !total && (await list(db(), user.id, { size: 1 })).entries.length > 0;
+
 	// `?keep=1` and `?clear`: the confirmation is a state of the page, so it needs no JavaScript.
-	// It carries the moment it counted for: what is confirmed is what was shown, however late.
+	// It carries what it counted: what is confirmed is what was shown, however late.
 	const wanted = periodFrom(url.searchParams.get('keep'));
 	const limit = wanted === null ? null : cutoff(wanted);
 	const older = limit ? await count(db(), user.id, limit) : 0;
@@ -45,7 +48,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		wanted !== null && limit && older
 			? { months: wanted, n: older, before: +limit }
 			: url.searchParams.has('clear') && total
-				? { months: null, n: total, before: Date.now() }
+				? { months: null, n: total, before: null }
 				: null;
 
 	const done = url.searchParams.get('done');
@@ -58,9 +61,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		obsidian: admin && config().sync !== null,
 		months,
 		total,
+		stuck,
 		confirm,
 		notice:
-			done === 'cleared'
+			done === 'cleared' && !stuck
 				? t.allDeleted
 				: done === 'kept'
 					? Number.isSafeInteger(deleted) && deleted > 0
@@ -88,13 +92,20 @@ export const actions: Actions = {
 		const n = await keepFor(db(), user.id, months, before ?? new Date(0));
 		redirect(303, `/settings?done=kept&n=${n}${origin(url)}#keep`);
 	},
-	/** Deletes everything there was when the confirmation counted it. */
+	/**
+	 * Deletes everything, texts that never became notes too. The confirmation said how many: if
+	 * there are more by now, it asks again.
+	 */
 	clear: async ({ request, locals, url }) => {
 		const user = requireUser(locals);
-		const before = momentFrom((await request.formData()).get('before'));
-		if (before === null) return fail(400, { message: strings.settings.invalid });
-		if (!before) redirect(303, `/settings?clear${origin(url)}#keep`);
-		await removeAll(db(), user.id, before);
+		const shown = (await request.formData()).get('n');
+		if (shown !== null && !(typeof shown === 'string' && /^\d{1,9}$/.test(shown))) {
+			return fail(400, { message: strings.settings.invalid });
+		}
+		if ((await count(db(), user.id)) > Number(shown ?? 0)) {
+			redirect(303, `/settings?clear${origin(url)}#keep`);
+		}
+		await removeAll(db(), user.id);
 		redirect(303, `/settings?done=cleared${origin(url)}#keep`);
 	}
 };

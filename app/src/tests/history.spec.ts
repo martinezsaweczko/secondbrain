@@ -338,7 +338,7 @@ describe('how long it is kept', () => {
 		(await call(who, settings.load, { query })).data as unknown as {
 			months: number;
 			total: number;
-			confirm: { months: number | null; n: number; before: number } | null;
+			confirm: { months: number | null; n: number; before: number | null } | null;
 			notice: string | null;
 		};
 	const months = async (who: NonNullable<Person>) =>
@@ -387,7 +387,6 @@ describe('how long it is kept', () => {
 		expect(await left()).toMatchObject({ questions: 2 });
 		for (const wrong of ['', 'x', '-1', '1e3', '99999999999999', String(Date.now() + 1e6)]) {
 			expect((await keep(ana, { months: '1', before: wrong })).status).toBe(400);
-			expect((await clear(ana, { before: wrong })).status).toBe(400);
 		}
 		expect([await months(ana), await left()]).toMatchObject([3, { questions: 2 }]);
 	});
@@ -408,29 +407,46 @@ describe('how long it is kept', () => {
 		expect((await load(ana, '?keep=')).confirm).toBeNull();
 	});
 
-	it('deletes everything only once confirmed, and nothing newer than that', async () => {
+	it('deletes everything only once confirmed, and asks again when there is more by then', async () => {
 		await question(ana, 100);
 		await recording(ana, 1);
+		await recording(ana, 1, null);
 		await question(bea);
 		expect((await clear(ana)).to).toBe('/settings?clear#keep');
-		expect(await left()).toEqual({ questions: 2, recordings: 1 });
-		const { confirm } = await load(ana, '?clear');
-		expect(confirm).toMatchObject({ months: null, n: 2 });
-		await new Promise((done) => setTimeout(done, 5));
-		const late = await question(ana);
-		expect((await clear(ana, { before: String(confirm!.before) })).to).toContain('done=cleared');
-		expect(await t.db.select().from(questions).where(eq(questions.userId, ana.id))).toMatchObject([
-			{ id: late }
-		]);
-		expect(await left()).toEqual({ questions: 2, recordings: 0 });
-		await clear(ana, { before: String(Date.now()) });
+		expect((await load(ana, '?clear')).confirm).toMatchObject({ months: null, n: 3 });
+		await question(ana);
+		expect((await clear(ana, { n: '3' })).to).toBe('/settings?clear#keep');
+		for (const n of ['', 'x', '-1', '1e9', '99999999999']) {
+			expect((await clear(ana, { n })).status).toBe(400);
+		}
+		expect(await left()).toEqual({ questions: 3, recordings: 2 });
+		expect((await clear(ana, { n: '4' })).to).toContain('done=cleared');
+		// only hers are gone
+		expect(await left()).toEqual({ questions: 1, recordings: 0 });
 		expect(await load(ana, '?clear')).toMatchObject({ total: 0, confirm: null });
+	});
+
+	it('does not call it empty while a failed Undo keeps something in it', async () => {
+		const id = await recording(ana, 100, { state: 'done', errorCode: 'undo' });
+		expect(await load(ana, '?clear')).toMatchObject({ total: 0, stuck: true, confirm: null });
+		expect(await call(ana, one.actions.delete, { id, fields: {} })).toMatchObject({
+			status: 409,
+			data: { href: `/r/${id}` }
+		});
+		expect((await load(bea)) as object).toMatchObject({ total: 0, stuck: false });
+	});
+
+	it('keeps texts that never became notes, whatever their age', async () => {
+		await recording(ana, 400, null);
+		expect((await keep(ana, { months: '1' })).to).toContain('done=kept&n=0');
+		expect(await left()).toMatchObject({ recordings: 1 });
+		expect((await load(ana, '?clear')).confirm).toMatchObject({ n: 1 });
 	});
 
 	it('counts for the period that was asked about', async () => {
 		await question(ana, 100);
 		const { confirm } = await load(ana, '?keep=1');
-		expect(Math.abs(confirm!.before - +cutoff(1)!)).toBeLessThan(5000);
+		expect(Math.abs(confirm!.before! - +cutoff(1)!)).toBeLessThan(5000);
 		expect((await load(ana, '?keep=6')).confirm).toBeNull();
 		expect((await load(ana, '?keep=0')).confirm).toBeNull();
 	});
@@ -479,7 +495,7 @@ it('refuses the signed out and the unapproved, even without the hook', async () 
 		...[one.actions.delete, one.actions.again, settings.actions.keep, settings.actions.clear]
 	];
 	for (const handler of handlers) {
-		const fields = { months: '1', before: String(Date.now()) };
+		const fields = { months: '1', before: String(Date.now()), n: '9' };
 		expect((await call(null, handler, { id, fields })).status).toBe(401);
 		for (const status of ['pending', 'blocked'] as const) {
 			expect((await call({ ...ana, status }, handler, { id, fields })).status).toBe(403);

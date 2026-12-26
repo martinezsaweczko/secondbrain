@@ -525,6 +525,8 @@ export const strings = {
 		allDeleted: 'History deleted',
 		deleteAll: 'Delete all history…',
 		historyEmpty: 'Your history is empty.',
+		historyStuck:
+			'What is left in History can’t be deleted yet: its Undo didn’t finish. Open it there and try the Undo again.',
 		confirmKeep: {
 			title: (months: Period) => `Keep history for ${strings.history.periods[months]}?`,
 			text: (n: number) =>

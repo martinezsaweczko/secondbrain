@@ -101,7 +101,7 @@
 			{#if data.total}
 				<a class="btn sm danger" href={here('clear')} data-sveltekit-noscroll>{t.deleteAll}</a>
 			{:else}
-				<p class="soft">{t.historyEmpty}</p>
+				<p class="soft">{data.stuck ? t.historyStuck : t.historyEmpty}</p>
 			{/if}
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		</div>
@@ -162,8 +162,12 @@
 		{#snippet yes()}
 			<form method="POST" action={here(all ? '/clear' : '/keep')} use:enhance={send}>
 				<!-- what was counted: nothing that is newer can go -->
-				<input type="hidden" name="before" value={c.before} />
-				{#if !all}<input type="hidden" name="months" value={c.months} />{/if}
+				{#if all}
+					<input type="hidden" name="n" value={c.n} />
+				{:else}
+					<input type="hidden" name="before" value={c.before} />
+					<input type="hidden" name="months" value={c.months} />
+				{/if}
 				<button type="submit" class="btn danger" disabled={sending}>{t.confirmYes(c.n)}</button>
 			</form>
 		{/snippet}
