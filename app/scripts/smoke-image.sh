@@ -253,8 +253,8 @@ ok 'saved: text kept, audio gone'
 	fail 'a question was taken although nobody has a vault'
 ok 'without a vault a question is refused -> 403'
 MAIN_BASE=$BASE
-BASE="http://localhost:$((APP_PORT + 2))"
-start_app "$NAME-ask" "$((APP_PORT + 2))" "$BASE" -e VAULT_OWNER_EMAIL=boss@example.com
+BASE="http://localhost:$((APP_PORT + 5))"
+start_app "$NAME-ask" "$((APP_PORT + 5))" "$BASE" -e VAULT_OWNER_EMAIL=boss@example.com
 for _ in $(seq 30); do [ "$(hit "$BASE/readyz")" = '200 ' ] && break; sleep 1; done
 expect 200 'the question form' -b "$BOSS" "$BASE/ask"
 expect 403 'someone without the vault cannot ask' -b "$READER" -X POST -H "Origin: $BASE" \
