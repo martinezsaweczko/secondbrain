@@ -18,7 +18,7 @@ Required by the user: ask about anything already in the vault and get an answer,
 
 ## History and notifications
 
-**Order of work (user, 2026-12-26):** metrics with a Grafana dashboard, then Ask and History. Phone notifications are dropped for now: the user sees no real benefit. What is said about them below is kept in case that changes.
+**Order of work (user, 2026-12-26):** metrics with a Grafana dashboard, then Ask and History. Also on the list: check whether CI/CD can be made faster, without dropping any test or check. Phone notifications are dropped for now: the user sees no real benefit. What is said about them below is kept in case that changes.
 
 Decided by the user on 2026-12-25:
 
