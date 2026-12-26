@@ -303,8 +303,8 @@ describe('the upgrade from v0.2.0', () => {
 				await old.pool.query(statement);
 			}
 			await runMigrations(old.url);
-			expect(await queue.takeName(old.db, 'n1', 'floor.md')).toBe(true);
 			expect(await queue.takeName(old.db, 'n3', 'floor.md')).toBe(false);
+			expect(await queue.takeName(old.db, 'n1', 'floor.md')).toBe(true);
 			expect(await queue.takeName(old.db, 'n3', 'grout.md')).toBe(true);
 		} finally {
 			await old.drop();

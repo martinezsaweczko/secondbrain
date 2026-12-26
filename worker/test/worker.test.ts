@@ -260,6 +260,7 @@ describe('a mention in the text', () => {
 		assert.ok(!all.includes('Called the Read tool') && !all.includes('Called the Bash tool'));
 		assert.ok(!all.includes('@-mentioned'));
 		assert.ok(all.includes('one person thinking aloud'), 'the skill');
+		assert.ok(!all.includes('ARGUMENTS:'), 'arguments became part of the skill');
 
 		const [message] = JSON.parse(claude.requests[0]).messages;
 		assert.equal(message.role, 'user');
