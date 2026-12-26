@@ -263,3 +263,9 @@ describe('settings', () => {
 		]);
 	});
 });
+
+it('a line separator cannot hide the language of a code block', () => {
+	for (const mark of ['\u2028', '\u2029']) {
+		assert.ok(noteProblem('# A\n\n```' + mark + 'dataviewjs\n1\n```\n', ''));
+	}
+});

@@ -92,7 +92,7 @@ export function noteProblem(content: unknown, secret: string): string | null {
 	if (typeof content !== 'string' || !content.trim()) return 'A note needs text.';
 	if (Buffer.byteLength(content) > MAX_NOTE_BYTES) return 'The note is too long: split it.';
 	// eslint-disable-next-line no-control-regex
-	if (/[\0-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(content) || !content.isWellFormed()) {
+	if (/[\0-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]/.test(content) || !content.isWellFormed()) {
 		return 'The note has characters that are not text.';
 	}
 	if (secret && content.includes(secret)) return 'The note holds a secret.';
