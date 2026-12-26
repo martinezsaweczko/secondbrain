@@ -72,6 +72,13 @@ if (command === 'sync-config') {
 		const [file, text] = JSON.parse(FAKE_DOWNLOAD);
 		writeFileSync(file, text);
 	}
+	if (syncMode === 'bidirectional' && process.env.FAKE_PENDING) {
+		const { DatabaseSync } = require('node:sqlite');
+		const file = process.env.FAKE_PENDING;
+		new DatabaseSync(process.env.FAKE_DB)
+			.prepare('INSERT INTO pending_files VALUES (9, ?, ?)')
+			.run(file, JSON.stringify({ path: file }));
+	}
 	if (syncMode === 'bidirectional' || process.env.FAKE_ALWAYS_SEND) {
 		for (const [line, path, message] of JSON.parse(FAKE_SEND)) {
 			if (line) console.log(line, path);

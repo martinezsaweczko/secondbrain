@@ -253,8 +253,10 @@ describe('notes in other folders', () => {
 		assert.equal(await vault.publish(home, note), 'published');
 		assert.equal(readFileSync(path.join(home, place, 'grout.md'), 'utf8'), note.content);
 		const created = readFileSync(path.join(home, vault.MARKERS, 'created'), 'utf8');
-		assert.equal(created, `${note.sha256}\n`);
+		assert.equal(created, `\n${note.sha256}\n`);
 		assert.equal(await vault.remove(home, note), 'removed');
+		const undone = readFileSync(path.join(home, vault.MARKERS, 'undone'), 'utf8');
+		assert.equal(undone, `\n${note.sha256} ${place}/grout.md\n`);
 		assert.deepEqual(readdirSync(path.join(home, place)), ['kitchen-renovation.md']);
 		assert.deepEqual(inbox(), ['water-the-plants.md']);
 	});
@@ -262,6 +264,8 @@ describe('notes in other folders', () => {
 	it('never replace a note, and never make a folder', async () => {
 		const taken = planned('kitchen-renovation.md', 'x', place);
 		assert.equal(await vault.publish(home, taken), 'taken');
+		const blocked = planned('b.md', 'x', 'Projects/kitchen');
+		assert.equal(await vault.publish(home, blocked, ['projects']), 'gone');
 		const gone = planned('a.md', 'x', 'projects/garden');
 		assert.equal(await vault.publish(home, gone), 'gone');
 		assert.ok(!existsSync(path.join(home, 'projects/garden')));

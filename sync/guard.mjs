@@ -21,7 +21,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createdHere, findState, Refusal, sha256, STATE, VAULT } from './state.mjs';
+import { createdHere, findState, Refusal, sha256, STATE, undoneHere, VAULT } from './state.mjs';
 import { backupsToKeep, INBOX, maxDeletes, mayChange } from './rules.mjs';
 
 /** The program's own settings and list of files, for this vault. */
@@ -78,7 +78,8 @@ function readVault() {
 	const found = new Map();
 	const walk = (folder) => {
 		for (const name of readdirSync(path.join(VAULT, folder))) {
-			if (name.startsWith('.')) continue;
+			// the second belongs to the disk, and may not even be readable
+			if (name.startsWith('.') || (!folder && name === 'lost+found')) continue;
 			const real = folder ? `${folder}/${name}` : name;
 			// undone by the worker just now
 			const info = statSync(path.join(VAULT, real), { throwIfNoEntry: false });
@@ -99,6 +100,7 @@ function check(beforeDownload) {
 	const synced = syncs(config);
 	const vault = readVault();
 	const created = createdHere();
+	const wasUndone = undoneHere();
 	// a download that was cut off is repaired by the next one
 	const settled = (file) => !(beforeDownload && pending.has(file));
 
@@ -109,7 +111,7 @@ function check(beforeDownload) {
 		expected.add(file.path);
 		if (!synced(file.path, file.folder) || !settled(file.path)) continue;
 		const here = vault.get(file.path);
-		if (!here && (mayChange(file.path) || (!file.folder && created.has(file.hash)))) undone++;
+		if (!here && (mayChange(file.path) || (!file.folder && wasUndone(file.path, file.hash)))) undone++;
 		else if (!here || here.folder !== file.folder) problems.push(`missing: ${file.path}`);
 		else if (!file.folder && sha256(path.join(VAULT, here.real)) !== file.hash)
 			problems.push(`changed: ${file.path}`);
@@ -155,7 +157,9 @@ function backup() {
 	cpSync(VAULT, unfinished, {
 		recursive: true,
 		preserveTimestamps: true,
-		filter: (from) => from === VAULT || !path.basename(from).startsWith('.')
+		filter: (from) =>
+			from === VAULT ||
+			(!path.basename(from).startsWith('.') && from !== path.join(VAULT, 'lost+found'))
 	});
 	renameSync(unfinished, today);
 	const dated = readdirSync(root)

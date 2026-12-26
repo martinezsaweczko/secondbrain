@@ -121,7 +121,7 @@ async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: Worke
 			// a name that any note ever had is not used again (see `note_names`)
 			const result =
 				(await queue.takeName(db, note.id, note.file)) &&
-				(await vault.publish(settings.vaultDir, note));
+				(await vault.publish(settings.vaultDir, note, settings.blocked));
 			if (result === 'published') break;
 			if (result === 'gone') {
 				// renamed or deleted on another device since Claude chose it

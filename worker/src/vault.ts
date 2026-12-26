@@ -27,6 +27,8 @@ export const INBOX = 'inbox';
 export const MARKERS = '.secondbrain';
 /** Hashes of all notes put in the vault, so that the sync can tell them from the user's own. */
 const CREATED = 'created';
+/** Hash and place of all notes that Undo took out: only those may be deleted on other devices. */
+const UNDONE = 'undone';
 /** No new notes here: templates are not notes, a day has one note, and the last is the disk's. */
 const RESERVED = new Set(['templates', 'daily-notes', 'lost+found']);
 const MAX_READ_BYTES = 1024 * 1024;
@@ -95,7 +97,7 @@ export async function snapshot(vaultDir: string, to: string, blocked: string[]) 
 		const entries = await readdir(path.join(vaultDir, relative), { withFileTypes: true });
 		const files: Dirent[] = [];
 		for (const entry of entries) {
-			if (entry.name.startsWith('.')) continue;
+			if (entry.name.startsWith('.') || (!relative && entry.name === 'lost+found')) continue;
 			const inside = path.join(relative, entry.name);
 			if (blocked.includes(fold(inside))) {
 				seen.add(fold(inside));
@@ -165,7 +167,7 @@ export interface Planned {
 /** Is there any note? Hidden folders do not count: they can be all that is left. */
 async function hasNotes(dir: string): Promise<boolean> {
 	const entries = (await readdir(dir, { withFileTypes: true })).filter(
-		(entry) => !entry.name.startsWith('.')
+		(entry) => !entry.name.startsWith('.') && entry.name !== 'lost+found'
 	);
 	if (entries.some((entry) => entry.isFile() && /\.md$/i.test(entry.name))) return true;
 	for (const entry of entries) {
@@ -203,10 +205,11 @@ async function existing(root: string, relative: string): Promise<string | null> 
 }
 
 /** Before the note itself: the sync must never see one it cannot tell apart. */
-async function record(markers: string, hash: string) {
-	const handle = await open(path.join(markers, CREATED), 'a', 0o644);
+async function record(markers: string, name: string, line: string) {
+	const handle = await open(path.join(markers, name), 'a', 0o644);
 	try {
-		await handle.writeFile(`${hash}\n`);
+		// first ends a line that a full disk cut off; empty lines do not count
+		await handle.writeFile(`\n${line}\n`);
 		await handle.sync();
 	} finally {
 		await handle.close();
@@ -231,7 +234,8 @@ async function writeSynced(file: string, content: string) {
  */
 export async function publish(
 	vaultDir: string,
-	note: Planned
+	note: Planned,
+	blocked: string[] = []
 ): Promise<'published' | 'taken' | 'gone'> {
 	const { root, markers } = await places(vaultDir);
 	const draft = path.join(markers, `${note.id}.new`);
@@ -244,13 +248,16 @@ export async function publish(
 	}
 	if (before) await unlink(draft);
 
+	// blocked since Claude chose it
+	const place = fold(note.folder);
+	if (blocked.some((b) => place === b || place.startsWith(`${b}/`))) return 'gone';
 	const folder = await existing(root, note.folder);
 	if (!folder) return 'gone';
 	const target = path.join(folder, note.file);
 	// phones and Macs do not tell `Note.md` from `note.md`
 	if ((await readdir(folder)).some((name) => fold(name) === fold(note.file))) return 'taken';
 	await writeSynced(draft, note.content);
-	await record(markers, note.sha256);
+	await record(markers, CREATED, note.sha256);
 	try {
 		await link(draft, target);
 	} catch (err) {
@@ -281,6 +288,7 @@ export async function remove(
 		const found = await lstatOrNull(target);
 		if (!found) return 'missing';
 		if (!found.isFile() || !(await same(target))) return 'changed';
+		await record(markers, UNDONE, `${note.sha256} ${note.folder}/${note.file}`);
 		await rename(target, aside);
 	}
 	if (await same(aside)) {

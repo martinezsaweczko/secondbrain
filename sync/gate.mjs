@@ -13,7 +13,7 @@ import { writeSync } from 'node:fs';
 import nodePath from 'node:path';
 import { countDeletion } from './deletions.mjs';
 import { maxDeletes, mayChange } from './rules.mjs';
-import { createdHere, onServer, sha256, VAULT } from './state.mjs';
+import { createdHere, onServer, sha256, undoneHere, VAULT } from './state.mjs';
 
 const HARMLESS = new Set(['ping', 'init', 'pull']);
 const open = process.env.SYNC_GATE === 'inbox';
@@ -27,13 +27,22 @@ console.log = (...args) => {
 	log(...args);
 };
 
-/** Outside inbox/: is this the worker's own note, new there or, to be deleted, still unchanged? */
-function ownNote(path, deleted) {
-	if (!path.endsWith('.md')) return false;
+/** Outside inbox/: is this a note that the worker made, new there? */
+function isOwnNew(path) {
+	try {
+		if (!path.endsWith('.md') || onServer(path)) return false;
+		return createdHere().has(sha256(nodePath.join(VAULT, path)));
+	} catch {
+		return false;
+	}
+}
+
+/** Did the user mean to delete what Obsidian Sync has now? */
+function mayDelete(path, folder) {
+	if (folder) return mayChange(path);
 	try {
 		const there = onServer(path);
-		if (deleted) return !!there && !there.folder && createdHere().has(there.hash);
-		return !there && createdHere().has(sha256(nodePath.join(VAULT, path)));
+		return mayChange(path) || (!!there && !there.folder && undoneHere()(path, there.hash));
 	} catch {
 		return false;
 	}
@@ -52,7 +61,7 @@ function reasonToStop(message) {
 	if (action !== expected || typeof path !== 'string') return 'a change without a known path';
 
 	if (message.deleted) {
-		if (!mayChange(path) && (message.folder || !ownNote(path, true))) return `the deletion of ${path}`;
+		if (!mayDelete(path, message.folder)) return `the deletion of ${path}`;
 		let count;
 		try {
 			count = countDeletion();
@@ -62,7 +71,7 @@ function reasonToStop(message) {
 		return count > limit ? `more than ${limit} deletions in an hour (${path})` : null;
 	}
 	// an empty folder does no harm, and one can stay behind after a rename on another device
-	return message.folder || mayChange(path) || ownNote(path, false) ? null : `a change to ${path}`;
+	return message.folder || mayChange(path) || isOwnNew(path) ? null : `a change to ${path}`;
 }
 
 const send = WebSocket.prototype.send;

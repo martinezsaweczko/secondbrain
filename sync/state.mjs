@@ -25,10 +25,16 @@ export function findState() {
 	return found[0];
 }
 
-/** What Obsidian Sync has under this name now, or null. */
+/**
+ * What Obsidian Sync has under this name now, or null. Throws when a newer version, as an edit on the
+ * phone, was announced and not downloaded yet: what is known here is out of date then.
+ */
 export function onServer(file) {
 	const db = new DatabaseSync(findState().database, { readOnly: true });
 	try {
+		if (db.prepare('SELECT 1 FROM pending_files WHERE path = ?').get(file)) {
+			throw new Refusal('a newer version waits to be downloaded');
+		}
 		const row = db.prepare('SELECT data FROM server_files WHERE path = ?').get(file);
 		const known = row && JSON.parse(row.data);
 		return known && !known.deleted ? known : null;
@@ -39,11 +45,22 @@ export function onServer(file) {
 
 export const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+const lines = (name) => {
+	const file = path.join(VAULT, '.secondbrain', name);
+	return new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+};
+
 /**
  * Hashes of all notes the worker ever created (worker/src/vault.ts adds them before the note
  * appears). It is what tells such a note from one of the user's, wherever it is.
  */
-export function createdHere() {
-	const file = path.join(VAULT, '.secondbrain', 'created');
-	return new Set(existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : []);
+export const createdHere = () => lines('created');
+
+/**
+ * Was this very text removed from this place by Undo? The worker writes it down before it removes
+ * the note. A note that is missing for any other reason, as a failing disk, is not deleted elsewhere.
+ */
+export function undoneHere() {
+	const undone = lines('undone');
+	return (file, hash) => undone.has(`${hash} ${file}`);
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+	appendFileSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -264,6 +265,17 @@ for (const [name, message] of [
 	});
 }
 
+for (const file of ['inbox/first.md', 'projects/undone.md']) {
+	test(`gate: stops the deletion of ${file} while an edit of it waits to be downloaded`, () => {
+		undone('projects/undone.md', 'undone');
+		database((db) => know(db, 'projects/undone.md', sha256('undone')));
+		// it arrives once the sync runs, so after the check
+		const result = send([remove(file)], { FAKE_PENDING: file, FAKE_DB: path.join(data, 'state.db') });
+		assert.equal(result.status, 1, result.output);
+		assert.deepEqual(sent(), []);
+	});
+}
+
 test('gate: one announcement is good for one message', () => {
 	const again = ['', 'inbox/x.md', { op: 'push', deleted: false, folder: false }];
 	assert.equal(send([upload('inbox/x.md'), again]).status, 1);
@@ -350,8 +362,13 @@ const created = (...texts) => {
 	writeFileSync(path.join(vault, '.secondbrain/created'), texts.map((t) => `${sha256(t)}\n`).join(''));
 };
 
+const undone = (file, text) => {
+	mkdirSync(path.join(vault, '.secondbrain'), { recursive: true });
+	writeFileSync(path.join(vault, '.secondbrain/undone'), `\n${sha256(text)} ${file}\n`);
+};
 test('own notes: a new one may leave from any folder, and Undo may delete it', () => {
-	created('new', 'undone');
+	created('new');
+	undone('projects/undone.md', 'undone');
 	write('projects/new.md', 'new');
 	database((db) => know(db, 'projects/undone.md', sha256('undone')));
 	const result = send([upload('projects/new.md'), remove('projects/undone.md')]);
@@ -400,6 +417,7 @@ for (const [name, prepare, message] of [
 ]) {
 	test(`own notes: stops ${name}`, () => {
 		created('ours', 'one');
+		undone('projects/edited.md', 'ours');
 		prepare();
 		const result = send([message]);
 		assert.equal(result.status, 1, result.output);
@@ -408,7 +426,8 @@ for (const [name, prepare, message] of [
 }
 
 test('own notes: a start refuses many of them missing, and any without the record', () => {
-	created('a', 'b');
+	undone('projects/a.md', 'a');
+	appendFileSync(path.join(vault, '.secondbrain/undone'), `${sha256('b')} ideas/b.md\n`);
 	database((db) => {
 		know(db, 'projects/a.md', sha256('a'));
 		know(db, 'ideas/b.md', sha256('b'));
@@ -416,4 +435,19 @@ test('own notes: a start refuses many of them missing, and any without the recor
 	refused(run('run', { SYNC_MAX_DELETES: '1' }), /2 synced notes/);
 	rmSync(path.join(vault, '.secondbrain'), { recursive: true });
 	refused(run('run'), /missing: projects\/a\.md/);
+});
+
+test('own notes: one that is missing without Undo is not deleted elsewhere', () => {
+	created('a');
+	database((db) => know(db, 'projects/a.md', sha256('a')));
+	refused(run('run'), /missing: projects\/a\.md/);
+	undone('projects/elsewhere.md', 'a');
+	refused(run('run'), /missing: projects\/a\.md/);
+});
+
+test('own notes: a line that was cut off does not spoil the next one', () => {
+	mkdirSync(path.join(vault, '.secondbrain'));
+	writeFileSync(path.join(vault, '.secondbrain/created'), `\n3f\n${sha256('new')}\n`);
+	write('projects/new.md', 'new');
+	assert.equal(send([upload('projects/new.md')]).status, 0);
 });
