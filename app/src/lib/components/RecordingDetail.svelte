@@ -2,6 +2,7 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import { untrack } from 'svelte';
 	import { draftOf, dropDraft, keepDraft } from '#lib/client/drafts.ts';
 	import { duration } from '#lib/recording.ts';
@@ -101,6 +102,7 @@
 {#if open.state === 'review'}
 	<div class="main fill">
 		{@render heading(strings.review.title)}
+		{#if page.url.searchParams.has('long')}<p role="status">{strings.review.wasLong}</p>{/if}
 		{#if open.hasAudio}<Player src={audio} levels={open.levels} seconds={open.seconds} />{/if}
 		{#if open.errorCode === 'no-speech'}<p>{strings.review.noSpeech}</p>{/if}
 		{#if open.errorCode === 'cut'}

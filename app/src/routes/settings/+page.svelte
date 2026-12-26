@@ -1,27 +1,111 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { enhance, type SubmitFunction } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { focusNext } from '#lib/client/focus.ts';
 	import BackBar from '#lib/components/BackBar.svelte';
+	import Confirm from '#lib/components/Confirm.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Shell from '#lib/components/Shell.svelte';
 	import SignOut from '#lib/components/SignOut.svelte';
+	import { PERIODS } from '#lib/history.ts';
 	import { strings } from '#lib/strings.ts';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const t = strings.settings;
+
+	const from = $derived(page.url.searchParams.get('from'));
+	const back = $derived(
+		from === 'history'
+			? ({ to: '/history', label: strings.nav.history } as const)
+			: ({ to: from === 'ask' ? '/ask' : '/(save)', label: strings.nav.home } as const)
+	);
+	/** This page in another state, still knowing where it was opened from. */
+	const here = (state = '') => {
+		const query = [state, from && `from=${from}`].filter(Boolean).join('&');
+		return `${resolve('/settings')}${query && `?${query}`}`;
+	};
+
+	let failure = $state('');
+	const problem = $derived(failure || (form?.message ?? ''));
+	let sending = $state(false);
+	let picker = $state<HTMLFormElement>();
+
+	/** The choice on screen is the one that holds: refused or not sent, it goes back. */
+	const send: SubmitFunction = () => {
+		sending = true;
+		failure = '';
+		return async ({ result }) => {
+			sending = false;
+			if (result.type === 'redirect') {
+				// a confirmation takes the focus itself
+				if (result.location.includes('done=')) focusNext.selector = '#keep';
+				// Back leaves the settings, not one step of a confirmation
+				// eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's address
+				return goto(result.location, { replaceState: true, invalidateAll: true });
+			}
+			failure = String((result.type === 'failure' && result.data?.message) || t.offline);
+			picker?.reset();
+			if (data.confirm) await leave();
+		};
+	};
+	const leave = () => {
+		focusNext.selector = '#keep';
+		// eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above
+		return goto(here(), { replaceState: true });
+	};
 </script>
 
 <PageHead title={t.title} />
 
-<Shell>
+<Shell inert={data.confirm !== null}>
 	{#snippet header()}
-		<BackBar
-			to={page.url.searchParams.get('from') === 'ask' ? '/ask' : '/(save)'}
-			label={strings.nav.home}
-		/>
+		<BackBar to={back.to} label={back.label} />
 	{/snippet}
 	<h1 class="t1" tabindex="-1">{t.title}</h1>
+
+	<section class="set">
+		<div>
+			<h2 class="t2">{strings.nav.history}</h2>
+			<p class="small soft help">{t.historyHelp}</p>
+		</div>
+		<div class="body">
+			{#if problem}
+				<p class="mb-3 rounded-[18px] bg-error-tint p-4 font-semibold text-error" role="alert">
+					{problem}
+				</p>
+			{/if}
+			<!-- eslint-disable svelte/no-navigation-without-resolve -- resolved above -->
+			<form method="POST" action={here('/keep')} bind:this={picker} use:enhance={send}>
+				<label for="keep"><strong>{t.keep}</strong></label>
+				{#key data}
+					<select
+						class="pick"
+						id="keep"
+						name="months"
+						autocomplete="off"
+						disabled={sending}
+						onchange={() => picker?.requestSubmit()}
+					>
+						{#each PERIODS as months (months)}
+							<option value={months} selected={months === data.months}>
+								{strings.history.periods[months]}
+							</option>
+						{/each}
+					</select>
+				{/key}
+				<noscript><button type="submit" class="btn sm mb-4">{t.keepSave}</button></noscript>
+			</form>
+			{#if data.total}
+				<a class="btn sm danger" href={here('clear')} data-sveltekit-noscroll>{t.deleteAll}</a>
+			{:else}
+				<p class="soft">{t.historyEmpty}</p>
+			{/if}
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
+		</div>
+	</section>
 
 	{#if data.waiting !== null}
 		<section class="set">
@@ -64,3 +148,26 @@
 		</div>
 	</section>
 </Shell>
+
+{#if data.confirm}
+	{@const c = data.confirm}
+	{@const all = c.months === null}
+	<Confirm
+		title={c.months === null ? t.confirmAll.title : t.confirmKeep.title(c.months)}
+		text={(all ? t.confirmAll : t.confirmKeep).text(c.n)}
+		no={all ? t.confirmAll.no : t.confirmKeep.no(data.months)}
+		away={here()}
+		onno={leave}
+	>
+		{#snippet yes()}
+			<form method="POST" action={here(all ? '/clear' : '/keep')} use:enhance={send}>
+				<!-- what was counted: nothing that is newer can go -->
+				<input type="hidden" name="before" value={c.before} />
+				{#if !all}<input type="hidden" name="months" value={c.months} />{/if}
+				<button type="submit" class="btn danger" disabled={sending}>{t.confirmYes(c.n)}</button>
+			</form>
+		{/snippet}
+	</Confirm>
+{:else if data.notice}
+	<p class="toast" role="status">{data.notice}</p>
+{/if}

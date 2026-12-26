@@ -1,3 +1,7 @@
+import type { Period } from './history.ts';
+
+const entries = (n: number) => (n === 1 ? '1 entry' : `${n} entries`);
+
 /** Every text people read, in one place, for the Spanish translation later. */
 export const strings = {
 	lang: 'en',
@@ -5,7 +9,7 @@ export const strings = {
 	locale: 'en-GB',
 	appName: 'secondBrain',
 
-	nav: { back: 'Back', home: 'Home', settings: 'Settings' },
+	nav: { back: 'Back', home: 'Home', settings: 'Settings', history: 'History' },
 
 	signIn: {
 		title: 'Sign in',
@@ -186,6 +190,7 @@ export const strings = {
 		discard: 'Discard…',
 		noSpeech: 'No words were heard. Listen, then type them or discard the recording.',
 		cut: 'This text was too long, so its end was cut off. Saving deletes the audio, and the rest with it.',
+		wasLong: 'That was long for a question, so it’s kept as a recording to check.',
 		empty: 'There’s no text to save.',
 		tooLong: 'That text is too long to save.',
 		meantToAsk: 'Meant as a question?',
@@ -211,7 +216,14 @@ export const strings = {
 		placeholder: 'Type a question, or use the big button to speak…',
 		send: 'Ask',
 		help: 'Answers come only from your vault. Typing is quicker than speaking.',
-		notSent: 'Not sent yet',
+		needsYou: 'Needs you',
+		working: 'Working on it',
+		wasLong: 'That was long for a question, so it’s kept as a recording to check. It’s under Save.',
+		notHeard: 'Couldn’t turn it into text',
+		finished: (n: number) =>
+			n === 1
+				? 'A question is finished. It’s in History.'
+				: `${n} questions are finished. They’re in History.`,
 		empty: 'Type a question first.',
 		tooLong: 'That’s too long for a question. Try a shorter one.',
 		tooMany: 'You have too many questions waiting for an answer. Try again when some are done.',
@@ -226,6 +238,7 @@ export const strings = {
 		question: 'Question',
 		youAsked: 'You asked',
 		sendingTitle: 'Sending your question',
+		notSent: 'Not sent yet',
 		sending: 'Uploading…',
 		keepOpen: 'Keep the app open until this finishes.',
 		hearingTitle: 'Turning your question into text',
@@ -244,9 +257,9 @@ export const strings = {
 		readingAgain: 'Reading your notes again…',
 		soFar: (seconds: number) => `${seconds} s so far. Usually less than 20.`,
 		soFarSlow: (seconds: number) => `${seconds} s so far`,
-		slow: 'This one is taking longer than usual. It can take up to 4 minutes. Keep the app open for the answer.',
+		slow: 'This one is taking longer than usual. It can take up to 4 minutes. You can close this: the answer will be in History.',
 		writing: 'Still writing…',
-		stay: 'Keep the app open for the answer.',
+		stay: 'You can close this. The answer will be in History.',
 		vault:
 			'The vault can’t be reached right now. Your question is kept, and it’s answered when it’s back.',
 		daily:
@@ -397,6 +410,95 @@ export const strings = {
 		edit: 'Edit text'
 	},
 
+	history: {
+		title: 'History',
+		today: 'Today',
+		yesterday: 'Yesterday',
+		earlierIn: (month: string) => `Earlier in ${month}`,
+		periods: { 1: '1 month', 3: '3 months', 6: '6 months', 12: '1 year', 0: 'Forever' },
+		kept: (months: Period) =>
+			months ? `Kept for ${strings.history.periods[months]}.` : 'Kept forever.',
+		change: 'Change or delete all',
+		label: 'Search your history',
+		placeholder: 'Search history…',
+		search: 'Search',
+		clear: 'Clear search',
+		found: (n: number, more: boolean) =>
+			more ? `More than ${n} entries found.` : `${entries(n)} found.`,
+		noMatches: 'No matches',
+		noMatchesText: (find: string) => `Nothing in your history contains “${find}”.`,
+		empty:
+			'Nothing here yet. Your questions and answers, and the text of your recordings, will be listed here.',
+		emptyKept: 'You can change that in Settings.',
+		loading: 'Loading your history…',
+		failedTitle: 'Couldn’t load your history',
+		failed: 'Nothing was lost. Check your connection and try again.',
+		retry: 'Try again',
+		older: 'Show older',
+		olderLoading: 'Loading older entries…',
+		olderLoaded: 'Older entries loaded.',
+		olderFailed: 'Couldn’t load older entries',
+		newest: 'Back to the newest',
+		everything: 'That’s everything.',
+		expires: (months: Exclude<Period, 0>) =>
+			`Older entries are deleted after ${strings.history.periods[months]}, except texts that never became notes.`,
+		kinds: { question: 'Question', recording: 'Recording' },
+		used: (n: number) => (n === 1 ? '1 note used' : `${n} notes used`),
+		nothingFound: 'nothing found',
+		noAnswer: 'no answer',
+		notes: (n: number) => (n === 0 ? 'no notes' : n === 1 ? '1 note' : `${n} notes`),
+		undone: 'notes undone',
+		answered: 'Answered',
+		asked: 'Asked',
+		recorded: 'Recorded',
+		long: (time: string) => `${time} long.`,
+		thenCorrect: 'Correct at that time.',
+		thenNothing: 'Nothing was found then.',
+		thenFailed: 'There was no answer.',
+		since: 'Your notes may have changed since.',
+		/** Why there was none. In the past: what stood in the way then may be gone. */
+		why: {
+			claude: 'Claude couldn’t be reached, or answered with an error.',
+			timeout: 'It took too long.',
+			limit: 'It needed more than one question may use. A narrower question can help.',
+			setup: 'Claude refused the request.',
+			vault: 'The vault couldn’t be reached.',
+			daily: 'The limit for questions was reached.',
+			stopped: 'It was interrupted before the answer was ready.',
+			other: 'Something went wrong.'
+		},
+		again: 'Ask again',
+		said: 'What you said',
+		audio: 'The audio was deleted when you approved this text.',
+		created: 'Notes created',
+		notesUndone: 'Its notes were undone.',
+		noNotes: 'No notes were made from it.',
+		noteChanged: 'You changed it after it was created.',
+		noteGone: 'No longer where it was created.',
+		noteRemoved: 'Removed.',
+		open: 'Open',
+		manage: 'See what was written, or undo it',
+		delete: 'Delete…',
+		confirm: {
+			question: {
+				title: 'Delete this question?',
+				text: 'The question and its answer are deleted from the app. This can’t be undone. Your notes in Obsidian are not touched.'
+			},
+			recording: {
+				title: 'Delete this recording?',
+				text: 'Its text is deleted from the app. This can’t be undone. Your notes in Obsidian are not touched.',
+				withNotes:
+					'Its text is deleted from the app, and with it the way to undo its notes. This can’t be undone. Your notes in Obsidian are not touched.'
+			},
+			yes: 'Delete',
+			no: 'Keep it'
+		},
+		deleted: 'Deleted from your history',
+		unfinished: 'This one isn’t finished, so it can’t be deleted here.',
+		openIt: 'Open it',
+		offline: 'That didn’t reach the server. Try again.'
+	},
+
 	nothingOpen: { title: 'Nothing open', text: 'Pick a recording, or make a new one.' },
 
 	settings: {
@@ -413,6 +515,31 @@ export const strings = {
 		obsidian: 'Obsidian',
 		obsidianHelp: 'Where your notes go. Only you, as admin, see this.',
 		manageObsidian: 'Obsidian connection',
+		historyHelp:
+			'Your questions and answers, the text of your recordings, and the list of them. Texts that never became notes are kept until you delete them. Notes in Obsidian are never touched.',
+		keep: 'Keep history for',
+		keepSave: 'Save',
+		keptNow: (months: Period) =>
+			`History is now kept ${months ? `for ${strings.history.periods[months]}` : 'forever'}`,
+		deleted: (n: number) => `${entries(n)} deleted`,
+		allDeleted: 'History deleted',
+		deleteAll: 'Delete all history…',
+		historyEmpty: 'Your history is empty.',
+		confirmKeep: {
+			title: (months: Period) => `Keep history for ${strings.history.periods[months]}?`,
+			text: (n: number) =>
+				`${entries(n)} older than that will be deleted now. This can’t be undone. Your notes in Obsidian are not touched.`,
+			no: (months: Period) => `Keep ${months ? strings.history.periods[months] : 'it forever'}`
+		},
+		confirmAll: {
+			title: 'Delete all history?',
+			text: (n: number) =>
+				`${entries(n)} will be deleted now: questions, answers and recording texts. This can’t be undone. Your notes in Obsidian are not touched.`,
+			no: 'Keep my history'
+		},
+		confirmYes: (n: number) => `Delete ${entries(n)}`,
+		invalid: 'That didn’t work. Choose again.',
+		offline: 'That didn’t reach the server. Try again.',
 		account: 'Account',
 		signOut: 'Sign out',
 		signOutEverywhere: 'Sign out everywhere',

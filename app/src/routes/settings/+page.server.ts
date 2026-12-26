@@ -1,14 +1,100 @@
 import { groupByStatus, listUsers } from '#lib/server/admin/users.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
-import type { PageServerLoad } from './$types';
+import { cutoff, isPeriod } from '#lib/history.ts';
+import { count, keepFor, removeAll } from '#lib/server/history/repo.ts';
+import { periodOf } from '#lib/server/history/view.ts';
+import { requireUser } from '#lib/server/recordings/guard.ts';
+import { strings } from '#lib/strings.ts';
+import { fail, redirect } from '@sveltejs/kit';
+import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
-	const admin = locals.user?.role === 'admin';
+/** Null for anything that is not one of the periods; an absent one must not become "forever". */
+function periodFrom(value: unknown) {
+	const months = typeof value === 'string' && /^\d{1,2}$/.test(value) ? Number(value) : NaN;
+	return isPeriod(months) ? months : null;
+}
+
+/**
+ * The moment that a confirmation counted the entries for. Absent: nothing was confirmed. Null: not
+ * a moment there can have been.
+ */
+function momentFrom(value: unknown) {
+	if (value === null) return undefined;
+	const at = typeof value === 'string' && /^\d{1,15}$/.test(value) ? Number(value) : NaN;
+	return at <= Date.now() ? new Date(at) : null;
+}
+
+/** Where the settings were opened from, so that "Back" still leads there after a form. */
+const origin = (url: URL) => {
+	const from = url.searchParams.get('from');
+	return from === 'ask' || from === 'history' ? `&from=${from}` : '';
+};
+
+export const load: PageServerLoad = async ({ locals, url }) => {
+	const user = requireUser(locals);
+	const admin = user.role === 'admin';
+	const [months, total] = await Promise.all([periodOf(db(), user.id), count(db(), user.id)]);
+
+	// `?keep=1` and `?clear`: the confirmation is a state of the page, so it needs no JavaScript.
+	// It carries the moment it counted for: what is confirmed is what was shown, however late.
+	const wanted = periodFrom(url.searchParams.get('keep'));
+	const limit = wanted === null ? null : cutoff(wanted);
+	const older = limit ? await count(db(), user.id, limit) : 0;
+	const confirm =
+		wanted !== null && limit && older
+			? { months: wanted, n: older, before: +limit }
+			: url.searchParams.has('clear') && total
+				? { months: null, n: total, before: Date.now() }
+				: null;
+
+	const done = url.searchParams.get('done');
+	const deleted = Number(url.searchParams.get('n'));
+	const t = strings.settings;
 	return {
-		email: locals.user?.email ?? '',
+		email: user.email,
 		/** How many people wait for a decision; null for everyone but the admin. */
 		waiting: admin ? groupByStatus(await listUsers(db())).pending.length : null,
-		obsidian: admin && config().sync !== null
+		obsidian: admin && config().sync !== null,
+		months,
+		total,
+		confirm,
+		notice:
+			done === 'cleared'
+				? t.allDeleted
+				: done === 'kept'
+					? Number.isSafeInteger(deleted) && deleted > 0
+						? t.deleted(deleted)
+						: t.keptNow(months)
+					: null
 	};
+};
+
+export const actions: Actions = {
+	/** Sets the period. When entries would go, only after a confirmation that said how many. */
+	keep: async ({ request, locals, url }) => {
+		const user = requireUser(locals);
+		const form = await request.formData();
+		const months = periodFrom(form.get('months'));
+		const before = momentFrom(form.get('before'));
+		if (months === null || before === null) return fail(400, { message: strings.settings.invalid });
+		if (!before) {
+			const limit = cutoff(months);
+			if (limit && (await count(db(), user.id, limit))) {
+				redirect(303, `/settings?keep=${months}${origin(url)}#keep`);
+			}
+		}
+		// not confirmed: whatever became too old since the count is left to the daily clean-up
+		const n = await keepFor(db(), user.id, months, before ?? new Date(0));
+		redirect(303, `/settings?done=kept&n=${n}${origin(url)}#keep`);
+	},
+	/** Deletes everything there was when the confirmation counted it. */
+	clear: async ({ request, locals, url }) => {
+		const user = requireUser(locals);
+		const before = momentFrom((await request.formData()).get('before'));
+		if (before === null) return fail(400, { message: strings.settings.invalid });
+		if (!before) redirect(303, `/settings?clear${origin(url)}#keep`);
+		await removeAll(db(), user.id, before);
+		redirect(303, `/settings?done=cleared${origin(url)}#keep`);
+	}
 };

@@ -34,7 +34,7 @@
 		<strong>{t.question}</strong>
 	</header>
 	<h1 class="t1" tabindex="-1" {@attach focus}>
-		{problem ? strings.ask.notSent : t.sendingTitle}
+		{problem ? strings.asking.notSent : t.sendingTitle}
 	</h1>
 </div>
 <div class="main">

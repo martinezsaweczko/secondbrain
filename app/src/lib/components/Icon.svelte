@@ -12,6 +12,7 @@
 		pencil: '<path d="m5 19 1-4L16.5 4.5l3 3L9 18l-4 1Z"/>',
 		clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
 		phone: '<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+		history: '<path d="M4.6 9A8 8 0 1 1 4 12M4 4.5V9h4.5M12 8v4.5l3 1.7"/>',
 		play: '<path d="M8 5.5v13l10.5-6.5L8 5.5Z" fill="currentColor"/>',
 		pause: '<path d="M8.5 6v12M15.5 6v12"/>',
 		folder: '<path d="M3.5 18.5v-13h6l2 2.5h9v10.5h-17Z"/>',

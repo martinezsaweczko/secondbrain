@@ -2,6 +2,7 @@ import { db } from '#lib/server/db/app.ts';
 import { validTimezone } from '#lib/server/notes/owner.ts';
 import { ownsVault } from '#lib/server/notes/view.ts';
 import { ask, get, questionText } from '#lib/server/questions/repo.ts';
+import { listOpen } from '#lib/server/questions/open.ts';
 import { requireUser, requireVault } from '#lib/server/recordings/guard.ts';
 import { MAX_QUESTION } from '#lib/server/recordings/queue.ts';
 import { strings } from '#lib/strings.ts';
@@ -12,9 +13,13 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals);
 	const id = url.searchParams.get('edit');
-	const row = id && (await get(db(), user.id, id));
+	const [row, open] = await Promise.all([
+		id ? get(db(), user.id, id) : null,
+		listOpen(db(), user.id)
+	]);
 	return {
 		ownsVault: ownsVault(user),
+		open,
 		edit: row && 'question' in row ? { id: row.question.id, text: row.question.text } : null
 	};
 };

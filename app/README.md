@@ -27,6 +27,11 @@ reads the answer from there as it grows. Without a worker, questions wait and th
 Everyone else sees that Ask needs a vault. `VAULT_NAME` makes the notes under an answer links into
 Obsidian.
 
+Finished questions and recordings are in `/history`, until they are deleted there or grow older than
+the person's own limit (Settings; 6 months at first). Texts that never became notes stay until the
+person deletes them. The search sends its words in the body of a request, so that no proxy logs
+them; only without JavaScript are they in the address.
+
 ## Containers
 
 ```sh

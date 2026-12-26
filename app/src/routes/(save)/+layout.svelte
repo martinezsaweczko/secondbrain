@@ -2,6 +2,7 @@
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { came } from '#lib/client/came.ts';
 	import { recorder } from '#lib/client/recorder.svelte.ts';
 	import { forget, local, say } from '#lib/client/takes.svelte.ts';
 	import Brand from '#lib/components/Brand.svelte';
@@ -15,6 +16,10 @@
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+
+	$effect(() => {
+		came.from = '/(save)';
+	});
 
 	const screen = $derived(recorder.screen?.purpose === 'note' ? recorder.screen : null);
 	const home = $derived(page.route.id === '/(save)' && !screen);
@@ -93,6 +98,9 @@
 		<header class="top">
 			<span class="text-save"><Brand /></span>
 			<span class="grow"></span>
+			<a class="histbtn" href={resolve('/history')}>
+				<Icon name="history" size={22} /><span>{strings.nav.history}</span>
+			</a>
 			<a class="iconbtn" href={resolve('/settings')} aria-label={strings.nav.settings}>
 				<Icon name="gear" size={24} />
 			</a>

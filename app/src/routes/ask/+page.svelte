@@ -2,14 +2,15 @@
 	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
+	import { came } from '#lib/client/came.ts';
 	import { isQuestion } from '#lib/client/device.ts';
 	import { recorder } from '#lib/client/recorder.svelte.ts';
 	import { local } from '#lib/client/takes.svelte.ts';
 	import { forgetTyped, startWith, typed } from '#lib/client/typed.ts';
 	import Brand from '#lib/components/Brand.svelte';
-	import HeldTake from '#lib/components/HeldTake.svelte';
 	import Icon from '#lib/components/Icon.svelte';
 	import LocalScreen from '#lib/components/LocalScreen.svelte';
+	import OpenQuestions from '#lib/components/OpenQuestions.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Sending from '#lib/components/Sending.svelte';
 	import Shell from '#lib/components/Shell.svelte';
@@ -26,6 +27,10 @@
 		screen?.kind === 'sending' &&
 			!local.takes.some((take) => take.id === screen.id && take.problem && take.progress === null)
 	);
+
+	$effect(() => {
+		came.from = '/ask';
+	});
 
 	// without JavaScript a refused question comes back with the page
 	let text = $state(untrack(() => form?.text || startWith(data.edit)));
@@ -83,6 +88,9 @@
 		<header class="top">
 			<span class="text-save"><Brand /></span>
 			<span class="grow"></span>
+			<a class="histbtn" href={resolve('/history')}>
+				<Icon name="history" size={22} /><span>{strings.nav.history}</span>
+			</a>
 			<a class="iconbtn" href="{resolve('/settings')}?from=ask" aria-label={strings.nav.settings}>
 				<Icon name="gear" size={24} />
 			</a>
@@ -120,12 +128,5 @@
 			<p class="soft small">{t.help}</p>
 		</div>
 	{/if}
-	{#if held.length}
-		<section class="group asking mt-[22px]">
-			<h2 class="t2">{t.notSent}</h2>
-			<ul class="sheet">
-				{#each held as take (take.id)}<HeldTake {take} />{/each}
-			</ul>
-		</section>
-	{/if}
+	<OpenQuestions {held} open={data.open} owner={data.ownsVault} />
 </Shell>

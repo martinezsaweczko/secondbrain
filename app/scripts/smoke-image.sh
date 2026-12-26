@@ -280,7 +280,31 @@ ok 'a spoken question becomes text and waits for the worker'
 expect 404 "someone else's question" -b "$READER" "$BASE/ask/$SPOKEN"
 expect 404 "someone else's question, as data" -b "$READER" "$BASE/api/questions/$SPOKEN"
 [ "$(echo "SELECT COUNT(*) FROM note_jobs" | mysql_as app smoke-app)" = 0 ] || fail 'a question became a note'
-"$ENGINE" logs "$NAME-ask" 2>&1 | grep -E 'smoke (test|question)|@example' && fail 'a question was logged'
+# ---------- history: what is finished, searched, deleted and kept for a while ----------
+echo "UPDATE questions SET state='done', found=0, answer='smoke answer', answered_at=UTC_TIMESTAMP()
+	WHERE id='$TYPED'" | mysql_as app smoke-app
+expect 200 'the history' -b "$BOSS" "$BASE/history"
+grep -q 'typed smoke question' "$WORK/body" && grep -q 'kept words' "$WORK/body" ||
+	fail 'the history lacks a finished question or recording'
+grep -q "$SPOKEN" "$WORK/body" && fail 'the history has a question that still waits'
+expect 200 'search without JavaScript' -b "$BOSS" "$BASE/history?find=KEPT"
+grep -q "/history/$REC" "$WORK/body" || fail 'the search finds nothing'
+grep -q 'typed smoke question' "$WORK/body" && fail 'the search finds what does not match'
+expect 200 'one entry' -b "$BOSS" "$BASE/history/$TYPED"
+grep -q 'smoke answer' "$WORK/body" || fail 'the entry has no answer'
+expect 404 "someone else's entry" -b "$READER" "$BASE/history/$TYPED"
+expect 200 'deleting asks first, without JavaScript' -b "$BOSS" "$BASE/history/$TYPED?delete"
+grep -q 'Delete this question?' "$WORK/body" || fail 'no confirmation'
+expect "303 $BASE/history?done=deleted" 'delete one entry' -b "$BOSS" -X POST -H "Origin: $BASE" \
+	-H 'Accept: text/html' --data '' "$BASE/history/$TYPED?/delete"
+expect 404 'it is gone' -b "$BOSS" "$BASE/history/$TYPED"
+expect "303 $BASE/settings?clear#keep" 'deleting all without a confirmation only asks' -b "$BOSS" \
+	-X POST -H "Origin: $BASE" -H 'Accept: text/html' --data '' "$BASE/settings?/clear"
+expect "303 $BASE/settings?done=kept&n=0#keep" 'keep history for 3 months' -b "$READER" \
+	-X POST -H "Origin: $BASE" -H 'Accept: text/html' --data 'months=3' "$BASE/settings?/keep"
+[ "$(echo "SELECT history_months FROM users WHERE id=$ID" | mysql_as app smoke-app)" = 3 ] ||
+	fail 'the period was not stored'
+"$ENGINE" logs "$NAME-ask" 2>&1 | grep -iE 'smoke (test|question|answer)|find=|kept|@example' && fail 'a question was logged'
 "$ENGINE" rm -f "$NAME-ask" >/dev/null
 BASE=$MAIN_BASE
 # from inside: on GitHub's runners `podman stop` cannot signal the container
