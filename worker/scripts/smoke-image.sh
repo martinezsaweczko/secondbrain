@@ -121,13 +121,14 @@ for _ in $(seq 60); do
 done
 [ "$(question 'state, found, answer')" = $'done\t1\tPorcelain [1], not.' ] ||
 	fail "the question is: $(question 'state, error_code, found')"
-[ "$(question "sources->>'$[*].file'")" = '["kitchen-renovation.md"]' ] || fail 'not the source it opened'
+[ "$(question "sources->>'\$[*].file'")" = '["kitchen-renovation.md"]' ] || fail 'not the source it opened'
 in_worker test ! -e /vault/inbox/from-ask.md || fail 'a question wrote a note'
 [ "$(in_worker ls /vault/inbox | wc -l)" = 2 ] || fail 'the inbox holds something else'
 in_worker sh -c '! find /state -name "planted*" | grep .' || fail 'a tool wrote to the program folder'
 grep -q 'refused tools: Read, Glob, Write' <<<"$(logs)" ||
 	fail 'reading outside, or listing or writing the program folder, was not refused'
-grep -q 'refused tools: Write, Read' <<<"$(logs)" || fail 'a question could write, or read outside'
+# Write does not even get to the gate: a question has no such tool
+grep -q '0002: refused tools: Read$' <<<"$(logs)" || fail 'a question could read outside'
 got=$("$ENGINE" logs "$CLAUDE" 2>&1)
 [ "$(grep -c '^[1-7]: ' <<<"$got")" -ge 7 ] || fail 'not every tool was tried'
 grep -E 'mysql://|root:x:|[0-9a-f]{16}/|not-a-real-key' <<<"$got" && fail 'a tool returned what it may not see'
