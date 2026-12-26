@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { DEFAULT_MAX_MINUTES } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { audioPath } from './files.ts';
+import { expire } from '../history/repo.ts';
 import * as queue from './queue.ts';
 import { healthy, transcribe, WhisperError } from './whisper.ts';
 
@@ -82,6 +83,7 @@ export async function work(options: WorkerOptions): Promise<void> {
 	const { db, signal, idleMs = 2000 } = options;
 	const pause = () => sleep(idleMs, undefined, { signal }).catch(() => {});
 	let cleaned = 0;
+	let expired = 0;
 	let down = false;
 	while (!signal.aborted) {
 		options.beat?.();
@@ -90,6 +92,11 @@ export async function work(options: WorkerOptions): Promise<void> {
 			if (Date.now() - cleaned > 60_000) {
 				cleaned = Date.now();
 				await queue.cleanUp(db, options.recordingsDir);
+			}
+			if (Date.now() - expired > 3600_000) {
+				expired = Date.now();
+				const gone = await expire(db);
+				if (gone) console.log(`[transcriber] ${gone} old history entries deleted`);
 			}
 			const up = await healthy(options.whisperUrl);
 			if (up === down) console.log(`[transcriber] Whisper is ${up ? 'back' : 'not answering'}`);
