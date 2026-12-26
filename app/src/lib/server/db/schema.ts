@@ -173,7 +173,9 @@ export const notes = mysqlTable(
 			.notNull()
 			.references(() => noteJobs.recordingId, { onDelete: 'cascade' }),
 		position: int('position').notNull(),
-		/** The name in `inbox/`. */
+		/** Where in the vault it was put. */
+		folder: varchar('folder', { length: 500 }).notNull().default('inbox'),
+		/** Its name there. */
 		file: varchar('file', { length: 120 }).notNull(),
 		title: varchar('title', { length: 200 }).notNull(),
 		content: mediumtext('content').notNull(),

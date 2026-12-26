@@ -27,6 +27,8 @@ export interface NoteJob {
 }
 
 export interface Draft {
+	/** An existing folder, relative to the vault. */
+	folder: string;
 	file: string;
 	title: string;
 	content: string;
@@ -134,9 +136,14 @@ export async function setNote(
 	db: Db,
 	job: NoteJob,
 	id: string,
-	set: { file: string } | { status: NoteRow['status'] }
+	set: { file: string } | { folder: string } | { status: NoteRow['status'] }
 ): Promise<boolean> {
-	const change = 'file' in set ? sql`n.file = ${set.file}` : sql`n.status = ${set.status}`;
+	const change =
+		'file' in set
+			? sql`n.file = ${set.file}`
+			: 'folder' in set
+				? sql`n.folder = ${set.folder}`
+				: sql`n.status = ${set.status}`;
 	const result = await db.execute(sql`
 		UPDATE notes n JOIN note_jobs j ON j.recording_id = n.recording_id
 		SET ${change}, j.updated_at = ${now} WHERE n.id = ${id} AND ${held(job)}`);

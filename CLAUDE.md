@@ -31,7 +31,7 @@ Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin p
 ## Safety rules
 
 - Never write to the real vault in tests. Use a throwaway folder. The only exception is reading: the `sync` container may download the real vault (`David Notes`) in `pull-only` mode.
-- In production, two-way sync (`SYNC_MODE=bidirectional`) is approved by the user (2026-12-25), with the guards in `sync/`: only `inbox/` may change. Do not loosen them, or use that mode in tests against the real vault, without the user's explicit approval. `pull-only` stays the default everywhere.
+- In production, two-way sync (`SYNC_MODE=bidirectional`) is approved by the user (2026-12-25). On 2026-12-26 the user also approved new notes in any existing folder, chosen by Claude after the vault's `CLAUDE.md`. The guards in `sync/` stay: existing notes are never changed, moved or deleted, and outside `inbox/` only notes that the worker itself wrote may leave or be undone. Do not loosen them further, or use that mode in tests against the real vault, without the user's explicit approval. `pull-only` stays the default everywhere.
 - Obsidian passwords pass through the web app to the sync container and are never stored or logged. `SYNC_KEY` belongs to these two containers only, never to the worker.
 - Never mount or edit `/home/david/Documents/David Notes`; the desktop app syncs it.
 - Never commit credentials. They go in Kubernetes Secrets.

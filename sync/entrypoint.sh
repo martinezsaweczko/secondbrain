@@ -30,7 +30,9 @@ esac
 # Obsidian Headless defaults to two-way sync, so the mode is set and read back before every sync.
 # If that fails, nothing runs. On a conflict both versions are kept: merging can drop one of them.
 apply_mode() {
-	ob sync-config --path "$VAULT_DIR" --mode "$1" --conflict-strategy conflict >/dev/null
+	# lost+found belongs to the disk that holds the vault
+	ob sync-config --path "$VAULT_DIR" --mode "$1" --conflict-strategy conflict \
+		--excluded-folders lost+found >/dev/null
 	settings=$(ob sync-config --path "$VAULT_DIR")
 	echo "$settings" | grep -qE "Sync mode: +$1\$" &&
 		echo "$settings" | grep -qE "Conflict strategy: +conflict\$" || {

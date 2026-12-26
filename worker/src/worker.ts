@@ -119,11 +119,16 @@ async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: Worke
 			// right before touching the vault, and only for as long as the job is ours
 			await ours(queue.renew(db, job, leaseSeconds));
 			// a name that any note ever had is not used again (see `note_names`)
-			if (
+			const result =
 				(await queue.takeName(db, note.id, note.file)) &&
-				(await vault.publish(settings.vaultDir, note)) === 'published'
-			) {
-				break;
+				(await vault.publish(settings.vaultDir, note));
+			if (result === 'published') break;
+			if (result === 'gone') {
+				// renamed or deleted on another device since Claude chose it
+				if (note.folder === vault.INBOX) throw new vault.VaultError('no inbox');
+				note.folder = vault.INBOX;
+				await ours(queue.setNote(db, job, note.id, { folder: note.folder }));
+				continue;
 			}
 			if (tries === 50) throw new vault.VaultError('no free name');
 			note.file = vault.nextName(note.file, tries < 20 ? undefined : note.id);

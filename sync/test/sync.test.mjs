@@ -177,7 +177,7 @@ test('refuses files the service does not know, outside inbox/', () => {
 test('refuses when more notes are gone from inbox/ than Undo explains', () => {
 	database((db) => know(db, 'inbox/second.md', sha256('second')));
 	lose('inbox/first.md');
-	refused(run('run', { SYNC_MAX_DELETES: '1' }), /2 synced files are missing from inbox/);
+	refused(run('run', { SYNC_MAX_DELETES: '1' }), /2 synced notes of inbox\/ or of the app are missing/);
 });
 
 test('refuses when the first download is not complete', () => {
@@ -341,4 +341,79 @@ test('gate: nothing leaves in pull-only mode, whatever the program does', () => 
 	const env = { SYNC_MODE: 'pull-only', FAKE_ALWAYS_SEND: '1', SYNC_GATE: 'inbox' };
 	assert.equal(send([upload('inbox/new.md')], env).status, 1);
 	assert.deepEqual(sent(), []);
+});
+
+// ---- the app's own notes, outside inbox/ ----
+
+const created = (...texts) => {
+	mkdirSync(path.join(vault, '.secondbrain'), { recursive: true });
+	writeFileSync(path.join(vault, '.secondbrain/created'), texts.map((t) => `${sha256(t)}\n`).join(''));
+};
+
+test('own notes: a new one may leave from any folder, and Undo may delete it', () => {
+	created('new', 'undone');
+	write('projects/new.md', 'new');
+	database((db) => know(db, 'projects/undone.md', sha256('undone')));
+	const result = send([upload('projects/new.md'), remove('projects/undone.md')]);
+	assert.equal(result.status, 0, result.output);
+	assert.equal(sent().length, 2);
+});
+
+test('own notes: also the copy that a conflict of names leaves', () => {
+	created('new');
+	write('projects/new (Conflicted copy).md', 'new');
+	assert.equal(send([upload('projects/new (Conflicted copy).md')]).status, 0);
+	assert.equal(sent().length, 1);
+});
+
+for (const [name, prepare, message] of [
+	[
+		'a note that only looks like one of its own',
+		() => write('projects/new.md', 'not ours'),
+		upload('projects/new.md')
+	],
+	[
+		'a change to an existing note, even to text of its own',
+		// what the guard sees at the start is fine; the change comes later
+		() => database((db) => know(db, 'projects/one.md', sha256('one'))),
+		upload('projects/one.md')
+	],
+	[
+		'a file of its own that is not a note',
+		() => write('projects/file.zip', 'ours'),
+		upload('projects/file.zip')
+	],
+	[
+		'the deletion of its own note after an edit elsewhere',
+		() => {
+			write('projects/edited.md', 'edited');
+			database((db) => know(db, 'projects/edited.md', sha256('edited')));
+		},
+		remove('projects/edited.md')
+	],
+	['the deletion of a note nobody knows', () => {}, remove('projects/nobody.md')],
+	[
+		'the deletion of a folder',
+		() => {},
+		['Deleting remote folder', 'projects', { op: 'push', deleted: true, folder: true }]
+	]
+]) {
+	test(`own notes: stops ${name}`, () => {
+		created('ours', 'one');
+		prepare();
+		const result = send([message]);
+		assert.equal(result.status, 1, result.output);
+		assert.deepEqual(sent(), []);
+	});
+}
+
+test('own notes: a start refuses many of them missing, and any without the record', () => {
+	created('a', 'b');
+	database((db) => {
+		know(db, 'projects/a.md', sha256('a'));
+		know(db, 'ideas/b.md', sha256('b'));
+	});
+	refused(run('run', { SYNC_MAX_DELETES: '1' }), /2 synced notes/);
+	rmSync(path.join(vault, '.secondbrain'), { recursive: true });
+	refused(run('run'), /missing: projects\/a\.md/);
 });

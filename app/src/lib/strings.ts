@@ -256,12 +256,13 @@ export const strings = {
 		undoFailed: 'Couldn’t undo. The notes are still in your vault: try again.',
 		changed: 'You changed this note after it was created, so it was kept.',
 		removed: 'Removed.',
-		missing: 'It’s no longer in the inbox. If you moved or renamed it, it’s still in your vault.',
+		missing:
+			'It’s no longer where it was created. If you moved or renamed it, it’s still in your vault.',
 		undoneTitle: (n: number) =>
 			n === 1 ? 'Note removed' : n === 2 ? 'Both notes removed' : `All ${n} notes removed`,
 		undone: 'Your vault is as it was before. The text is still here if you want to try again.',
 		undoneMissing: (n: number) =>
-			`${n === 1 ? '1 note was' : `${n} notes were`} no longer in the inbox. If you moved or renamed them, they’re still in your vault. The text is still here if you want to try again.`,
+			`${n === 1 ? '1 note was' : `${n} notes were`} no longer in place. If you moved or renamed them, they’re still in your vault. The text is still here if you want to try again.`,
 		edit: 'Edit the text'
 	},
 

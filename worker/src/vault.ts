@@ -1,7 +1,7 @@
 /**
  * The only code that touches the vault. Claude never does: it works in a private copy that holds
  * just the notes it may read (`snapshot`), and what it writes there is checked and then published
- * here, one new file at a time, directly in `inbox/`.
+ * here, one new file at a time, in a folder that exists already.
  */
 import { createHash } from 'node:crypto';
 import { constants, type Dirent } from 'node:fs';
@@ -25,6 +25,10 @@ import { fold } from './settings.ts';
 export const INBOX = 'inbox';
 /** Hidden, so Obsidian Sync leaves it alone. On the vault's own volume, as linking needs. */
 export const MARKERS = '.secondbrain';
+/** Hashes of all notes put in the vault, so that the sync can tell them from the user's own. */
+const CREATED = 'created';
+/** No new notes here: templates are not notes, a day has one note, and the last is the disk's. */
+const RESERVED = new Set(['templates', 'daily-notes', 'lost+found']);
 const MAX_READ_BYTES = 1024 * 1024;
 
 export const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
@@ -38,6 +42,19 @@ const lstatOrNull = (file: string) =>
 		if (missing(err)) return null;
 		throw err;
 	});
+
+/** May a new note go in this folder, if it exists? `relative` is as the vault spells it. */
+export function takesNotes(relative: string): boolean {
+	const parts = relative.split('/');
+	return (
+		relative.length <= 500 &&
+		// Obsidian Sync changes names that are written otherwise, and would not find the note
+		relative === relative.replace(/[\u00a0\u202f]/g, ' ').normalize('NFC') &&
+		!/[\0-\x1f\x7f\\]/.test(relative) &&
+		parts.every((part) => part && !part.startsWith('.')) &&
+		!RESERVED.has(fold(parts[0]))
+	);
+}
 
 /** A regular file, read without following a link. */
 async function readPlain(file: string): Promise<Buffer> {
@@ -66,7 +83,8 @@ async function realFolder(dir: string, name: string): Promise<string> {
 /**
  * Copies the notes Claude may read into `to`. What is not copied cannot be read, searched or
  * listed: hidden files and folders (`.obsidian`, `.trash`, `.git`, `.claude`), blocked folders,
- * links, and anything that is not Markdown. All of it is read-only, except `inbox/` for new files.
+ * links, and anything that is not Markdown. The notes are read-only; new ones can be added in the
+ * folders that take them.
  */
 export async function snapshot(vaultDir: string, to: string, blocked: string[]) {
 	let count = 0;
@@ -101,7 +119,7 @@ export async function snapshot(vaultDir: string, to: string, blocked: string[]) 
 				})
 			);
 		}
-		if (relative !== INBOX) await chmod(target, 0o500);
+		if (!takesNotes(relative)) await chmod(target, 0o500);
 	};
 	const top = await lstatOrNull(vaultDir);
 	if (!top?.isDirectory()) throw new VaultError('no vault');
@@ -137,6 +155,8 @@ export const nextName = (file: string, id?: string) => {
 
 export interface Planned {
 	id: string;
+	/** Relative to the vault. */
+	folder: string;
 	file: string;
 	content: string;
 	sha256: string;
@@ -166,7 +186,31 @@ async function places(vaultDir: string, moved?: string) {
 	const known = moved && (await lstatOrNull(path.join(root, MARKERS, moved)));
 	if (!known && !(await hasNotes(root))) throw new VaultError('empty vault');
 	const inbox = await realFolder(root, INBOX);
-	return { inbox, markers: await realFolder(root, MARKERS) };
+	return { root, inbox, markers: await realFolder(root, MARKERS) };
+}
+
+/** The real folder, or null when it is gone. A link on the way could lead out of the vault. */
+async function existing(root: string, relative: string): Promise<string | null> {
+	if (!takesNotes(relative)) throw new VaultError('not a folder for notes');
+	let folder = root;
+	for (const part of relative.split('/')) {
+		folder = path.join(folder, part);
+		const info = await lstatOrNull(folder);
+		if (!info) return null;
+		if (!info.isDirectory()) throw new VaultError('not a folder');
+	}
+	return folder;
+}
+
+/** Before the note itself: the sync must never see one it cannot tell apart. */
+async function record(markers: string, hash: string) {
+	const handle = await open(path.join(markers, CREATED), 'a', 0o644);
+	try {
+		await handle.writeFile(`${hash}\n`);
+		await handle.sync();
+	} finally {
+		await handle.close();
+	}
 }
 
 async function writeSynced(file: string, content: string) {
@@ -180,13 +224,16 @@ async function writeSynced(file: string, content: string) {
 }
 
 /**
- * Puts one note in `inbox/`, whole and only if the name is free: a hard link either appears with
+ * Puts one note in its folder, whole and only if the name is free: a hard link either appears with
  * all of its content or fails because something is there. Safe to repeat after a crash at any
  * point: the marker tells whether this very note got there before, even if it was edited, moved
- * or deleted since. 'taken': choose another name.
+ * or deleted since. 'taken': choose another name. 'gone': the folder is, choose another.
  */
-export async function publish(vaultDir: string, note: Planned): Promise<'published' | 'taken'> {
-	const { inbox, markers } = await places(vaultDir);
+export async function publish(
+	vaultDir: string,
+	note: Planned
+): Promise<'published' | 'taken' | 'gone'> {
+	const { root, markers } = await places(vaultDir);
 	const draft = path.join(markers, `${note.id}.new`);
 	const done = path.join(markers, `${note.id}.done`);
 	if (await lstatOrNull(done)) return 'published';
@@ -197,10 +244,13 @@ export async function publish(vaultDir: string, note: Planned): Promise<'publish
 	}
 	if (before) await unlink(draft);
 
-	const target = path.join(inbox, note.file);
+	const folder = await existing(root, note.folder);
+	if (!folder) return 'gone';
+	const target = path.join(folder, note.file);
 	// phones and Macs do not tell `Note.md` from `note.md`
-	if ((await readdir(inbox)).some((name) => fold(name) === fold(note.file))) return 'taken';
+	if ((await readdir(folder)).some((name) => fold(name) === fold(note.file))) return 'taken';
 	await writeSynced(draft, note.content);
+	await record(markers, note.sha256);
 	try {
 		await link(draft, target);
 	} catch (err) {
@@ -213,19 +263,21 @@ export async function publish(vaultDir: string, note: Planned): Promise<'publish
 }
 
 /**
- * Removes a note from `inbox/` if it is still exactly what was created. It is first moved aside
+ * Removes a note if it is still exactly what was created. It is first moved aside
  * and looked at again, so an edit that arrives at that moment is put back and not lost.
  */
 export async function remove(
 	vaultDir: string,
 	note: Planned
 ): Promise<'removed' | 'changed' | 'missing'> {
-	const { inbox, markers } = await places(vaultDir, `${note.id}.undo`);
-	const target = path.join(inbox, note.file);
+	const { root, inbox, markers } = await places(vaultDir, `${note.id}.undo`);
+	const folder = await existing(root, note.folder);
 	const aside = path.join(markers, `${note.id}.undo`);
 	const same = async (file: string) => sha256(await readPlain(file)) === note.sha256;
 
 	if (!(await lstatOrNull(aside))) {
+		if (!folder) return 'missing';
+		const target = path.join(folder, note.file);
 		const found = await lstatOrNull(target);
 		if (!found) return 'missing';
 		if (!found.isFile() || !(await same(target))) return 'changed';
@@ -235,12 +287,14 @@ export async function remove(
 		await unlink(aside);
 		return 'removed';
 	}
+	// the folder may be gone since; an edited note is never lost
+	const back = folder ?? inbox;
 	try {
-		await link(aside, target);
+		await link(aside, path.join(back, note.file));
 	} catch (err) {
 		// something new has the name by now: keep both
 		if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-		await link(aside, path.join(inbox, `${note.file.slice(0, -3)}-${note.id.slice(0, 8)}.md`));
+		await link(aside, path.join(back, `${note.file.slice(0, -3)}-${note.id.slice(0, 8)}.md`));
 	}
 	await unlink(aside);
 	return 'changed';
@@ -265,16 +319,17 @@ export async function sweepMarkers(
 	}
 }
 
-/** The new notes of a private copy, by the names the gate let through. */
-export async function drafts(copy: string, names: Iterable<string>) {
-	const found: { file: string; content: string }[] = [];
-	for (const file of names) {
-		const place = path.join(copy, INBOX, file);
+/** The new notes of a private copy, by the paths the gate let through. */
+export async function drafts(copy: string, paths: Iterable<string>) {
+	const found: { folder: string; file: string; content: string }[] = [];
+	for (const relative of paths) {
+		const place = path.join(copy, relative);
 		const info = await lstatOrNull(place);
 		// allowed, but the tool did not write it after all
 		if (!info) continue;
 		if (!info.isFile() || info.nlink !== 1) throw new VaultError('not a plain draft');
-		found.push({ file, content: await readFile(place, 'utf8') });
+		const folder = path.dirname(relative);
+		found.push({ folder, file: path.basename(relative), content: await readFile(place, 'utf8') });
 	}
 	return found;
 }

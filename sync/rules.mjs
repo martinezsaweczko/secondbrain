@@ -1,6 +1,6 @@
 /** What the server's copy may change in the user's vault. Used before a sync and during it. */
 
-/** The worker only creates notes here, and removes them again with Undo. */
+/** Everything may change here. Elsewhere only the worker's own notes come and go (state.mjs). */
 export const INBOX = 'inbox';
 
 export const mayChange = (path) => path.startsWith(`${INBOX}/`);

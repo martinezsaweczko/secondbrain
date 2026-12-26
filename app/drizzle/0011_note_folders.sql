@@ -1,0 +1,1 @@
+ALTER TABLE `notes` ADD `folder` varchar(500) DEFAULT 'inbox' NOT NULL;

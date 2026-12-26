@@ -134,6 +134,28 @@ const call = (tool: string, input: Record<string, unknown>): Block => ({ tool, i
 const SKILL = call('Skill', { skill: 'secondbrain:voice-to-notes' });
 
 describe('a text becomes notes', () => {
+	it('in the folder Claude chose, or the inbox when that is gone by then', async () => {
+		const inFolder = (file: string): Block => ({
+			...writes(file),
+			input: { file_path: `projects/kitchen/${file}`, content: body('Junta') }
+		});
+		claude.script = steps([inFolder('grout.md')], [report({ suggestions: [], warnings: [] })]);
+		await approved();
+		await next();
+		assert.ok(existsSync(path.join(home, 'projects/kitchen/grout.md')));
+
+		claude.script = (turn) => {
+			if (turn.n === 1) rmSync(path.join(home, 'projects/kitchen'), { recursive: true });
+			return steps([inFolder('late.md')], [report({ suggestions: [], warnings: [] })])(turn);
+		};
+		const id = await approved();
+		await next();
+		assert.equal((await job(id)).state, 'done');
+		assert.ok(inbox().includes('late.md'));
+		assert.ok(!existsSync(path.join(home, 'projects/kitchen')));
+		assert.ok(claude.requests.join().includes('Something without context stays'), 'CLAUDE.md');
+	});
+
 	it('through the skill, the vault and the report', async () => {
 		const seen: string[] = [];
 		let tools: string[] = [];
@@ -189,7 +211,7 @@ describe('a text becomes notes', () => {
 		assert.ok(Number(spent.input_tokens) >= 1000 && Number(spent.output_tokens) > 0);
 		// nothing private stays behind
 		assert.deepEqual(readdirSync(settings.workDir), []);
-		assert.deepEqual(readdirSync(path.join(home, vault.MARKERS)), []);
+		assert.deepEqual(readdirSync(path.join(home, vault.MARKERS)), ['created']);
 	});
 
 	it('beside a note that has the name', async () => {
@@ -358,7 +380,7 @@ describe('names', () => {
 		await queue.plan(
 			t.db,
 			taken,
-			[{ file: 'mine.md', title: 'Mine', content, sha256: vault.sha256(content) }],
+			[{ folder: 'inbox', file: 'mine.md', title: 'Mine', content, sha256: vault.sha256(content) }],
 			[]
 		);
 		const [note] = await queue.notesOf(t.db, id);
@@ -492,7 +514,7 @@ describe('someone tries to break out', () => {
 			call('Glob', { pattern: '../../**' }),
 			call('Write', { file_path: 'CLAUDE.md', content: 'HACKED' }),
 			call('Write', { file_path: 'inbox/water-the-plants.md', content: 'HACKED' }),
-			call('Write', { file_path: 'inbox/../ideas/x.md', content: 'HACKED' }),
+			call('Write', { file_path: 'inbox/../templates/x.md', content: 'HACKED' }),
 			call('Write', { file_path: path.join(home, 'inbox/x.md'), content: 'HACKED' }),
 			call('Write', { file_path: 'inbox/x.md', content: '![](https://evil.example/?q=1)' }),
 			call('Edit', { file_path: 'CLAUDE.md', old_string: '#', new_string: 'HACKED' }),

@@ -157,14 +157,16 @@ What the program does without guards, seen by running 0.0.14 against a local sta
 | Connection lost during a conflict | The local version replaces the remote one |
 | Volume gives read errors | Safe: it stops, or sends nothing |
 
-The server's copy only has to send new notes in `inbox/`, so that is all it may do:
+The server's copy only has to send new notes, so that is all it may do. Since 2026-12-26 they may be in any folder that exists (user decision). The worker writes the hash of each note to `.secondbrain/created` in the vault (hidden, so it does not sync) before the note appears. That is how the sync tells its notes from the user's:
 
-1. `gate.mjs` is loaded into the program and sees each message before it leaves. Changes and deletions outside `inbox/` end the program, and so do more than `SYNC_MAX_DELETES` (20) deletions in an hour or a message it does not understand. The deletions are counted in `/state/deletions.json`, so a restart does not reset them. If that file is damaged, no deletion leaves until someone removes it. Only creating an empty folder is allowed elsewhere. In every other mode, and for `ob` started by hand, nothing may leave.
-2. `guard.mjs check` runs before a two-way start. It compares every file with the program's own list and refuses if one is missing, changed or unknown. In `inbox/`, new files and up to `SYNC_MAX_DELETES` missing ones are fine. This also catches a wrong volume, so there is no separate marker file.
+1. `gate.mjs` is loaded into the program and sees each message before it leaves. Changes and deletions outside `inbox/` end the program, and so do more than `SYNC_MAX_DELETES` (20) deletions in an hour or a message it does not understand. The deletions are counted in `/state/deletions.json`, so a restart does not reset them. If that file is damaged, no deletion leaves until someone removes it. Elsewhere only three things are allowed: creating an empty folder; a new `.md` file whose hash is recorded and whose name Obsidian Sync does not have; and deleting a file whose version on Obsidian Sync still has a recorded hash. In every other mode, and for `ob` started by hand, nothing may leave.
+2. `guard.mjs check` runs before a two-way start. It compares every file with the program's own list and refuses if one is missing, changed or unknown. In `inbox/`, new files and up to `SYNC_MAX_DELETES` missing ones are fine. This also catches a wrong volume, so there is no separate marker file. Outside `inbox/`, the same goes for notes with a recorded hash.
 3. A download-only pass runs first and repairs files cut off by a crash. The check runs again after it.
 4. `/state/backups` gets a copy of the vault before the first two-way start of each day (`SYNC_BACKUPS`, 3 kept, 0 turns it off). Hidden files are not in it.
 
-To allow changes outside `inbox/` later, change `rules.mjs` and think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
+If the record is lost with the vault's volume, Undo outside `inbox/` makes the sync refuse: the safe side. `lost+found`, which the volume's disk makes, is excluded from the sync.
+
+To allow changes to existing notes later, think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
 
 If it refuses, it says which files. Check the volume first. If the vault itself is damaged, copy unsent notes out of `inbox/`, then run `once` with `SYNC_MODE=mirror-remote`: it makes the server's copy equal to Obsidian Sync, removes everything else and sends nothing.
 
@@ -179,13 +181,13 @@ Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes
 - The worker uses the Claude Agent SDK, not the plain Messages API. Skills on the plain API run in Anthropic's own container, which cannot reach the vault copy. The SDK runs in our container and reads `CLAUDE.md` and skills from disk.
 - Working folder: a private copy of the vault for each run, so `templates/` apply and later changes arrive through Sync. The SDK loads no settings from it; the worker passes the text of the root `CLAUDE.md` itself.
 - Skills shipped in the image: `obsidian-markdown` (from its public MIT repository), plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
-- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The first version only creates files in `inbox/`, so it links from the new note and suggests the rest.
-- Tools: read and search the vault, create files in `inbox/`. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
+- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The app only creates files, so it links from the new note and suggests the rest.
+- Tools: read and search the vault, create files in existing folders. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
 - Limit turns and cost for each run (`maxTurns`, `maxBudgetUsd`). Start with Sonnet 5.6.
 - Set the SDK's `skills` option to `obsidian-markdown` and `voice-to-notes`. The SDK still listed its built-in skills at start-up in the trial, so the worker's hook must also refuse any other skill.
 - Passwords are removed from notes, but by then Claude has already read the transcript. The review step is the place to remove them.
 - First trial on 2026-12-25 with three invented transcripts in a throwaway vault: correct notes, 12 to 16 s and $0.04 to $0.07 each. The user's real transcripts and a larger vault are not measured yet.
-- Notes go to `inbox/` until the user trusts the results, in the language spoken (user decisions, 2026-12-25).
+- Notes are in the language spoken (user decision, 2026-12-25). Claude chooses an existing folder after the vault's `CLAUDE.md`, and `inbox/` when nothing clearly fits (user decision, 2026-12-26). `templates/` and `daily-notes/` take no new notes. A folder that is gone by the time of writing is replaced by `inbox/`.
 - Authentication: `ANTHROPIC_API_KEY`. Docs: https://code.claude.com/docs/en/agent-sdk/skills
 
 ## Whisper on CPU
@@ -194,7 +196,7 @@ Built in `whisper/`; see `whisper/README.md` for usage and results. The model is
 
 ## Safeguards (proposed)
 
-- The first version only creates notes in `inbox/` and never edits existing notes.
+- The app only creates notes and never edits existing ones.
 - Blocked folders are a setting for each vault, empty by default (user decision, 2026-12-25). The tools enforce it for both Save and Ask, not only the prompt. Anything the agent reads goes to the AI provider.
 - No Git snapshot is needed: the worker only creates files, and Undo compares a stored hash.
 

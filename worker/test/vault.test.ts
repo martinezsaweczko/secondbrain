@@ -34,8 +34,9 @@ afterEach(async () => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-const planned = (file = 'kitchen-floor.md', content = '# Floor\n') => ({
+const planned = (file = 'kitchen-floor.md', content = '# Floor\n', folder = 'inbox') => ({
 	id: randomUUID(),
+	folder,
 	file,
 	content,
 	sha256: vault.sha256(content)
@@ -80,12 +81,14 @@ describe('the private copy', () => {
 		]);
 	});
 
-	it('cannot be changed, except for new files in the inbox', async () => {
+	it('cannot be changed, except for new files in the folders that take them', async () => {
 		await vault.snapshot(home, copy, []);
-		assert.throws(() => writeFileSync(path.join(copy, 'ideas/new.md'), 'x'), /EACCES/);
+		assert.throws(() => writeFileSync(path.join(copy, 'templates/new.md'), 'x'), /EACCES/);
+		assert.throws(() => writeFileSync(path.join(copy, 'ideas/terrace-plants.md'), 'x'), /EACCES/);
 		assert.throws(() => writeFileSync(path.join(copy, 'CLAUDE.md'), 'x'), /EACCES/);
 		assert.throws(() => writeFileSync(path.join(copy, 'inbox/water-the-plants.md'), 'x'), /EACCES/);
 		writeFileSync(path.join(copy, 'inbox/new.md'), 'x');
+		writeFileSync(path.join(copy, 'projects/kitchen/new.md'), 'x');
 	});
 
 	it('is not made of a vault that is missing or not downloaded yet', async () => {
@@ -172,7 +175,8 @@ describe('publishing', () => {
 		await vault.publish(home, done);
 		writeFileSync(marker(randomUUID(), 'undo'), 'a note being undone');
 		await vault.sweepMarkers(home, async () => new Set([kept.id]));
-		assert.equal(markers().length, 2);
+		assert.equal(markers().length, 3);
+		assert.ok(markers().includes('created'), 'the sync still needs it');
 		assert.ok(existsSync(marker(kept.id, 'done')));
 	});
 });
@@ -238,5 +242,59 @@ describe('undo', () => {
 		assert.equal(await vault.remove(home, note), 'changed');
 		assert.equal(back(), 'edited at the last moment');
 		assert.equal(inbox().length, 3);
+	});
+});
+
+describe('notes in other folders', () => {
+	const place = 'projects/kitchen';
+
+	it('are put there, recorded for the sync, and undone', async () => {
+		const note = planned('grout.md', '# Grout\n', place);
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(readFileSync(path.join(home, place, 'grout.md'), 'utf8'), note.content);
+		const created = readFileSync(path.join(home, vault.MARKERS, 'created'), 'utf8');
+		assert.equal(created, `${note.sha256}\n`);
+		assert.equal(await vault.remove(home, note), 'removed');
+		assert.deepEqual(readdirSync(path.join(home, place)), ['kitchen-renovation.md']);
+		assert.deepEqual(inbox(), ['water-the-plants.md']);
+	});
+
+	it('never replace a note, and never make a folder', async () => {
+		const taken = planned('kitchen-renovation.md', 'x', place);
+		assert.equal(await vault.publish(home, taken), 'taken');
+		const gone = planned('a.md', 'x', 'projects/garden');
+		assert.equal(await vault.publish(home, gone), 'gone');
+		assert.ok(!existsSync(path.join(home, 'projects/garden')));
+		assert.equal(await vault.remove(home, gone), 'missing');
+	});
+
+	it('do not follow a link out, and refuse folders that take no notes', async () => {
+		symlinkSync(dir, path.join(home, 'projects/up'));
+		for (const folder of [
+			'projects/up',
+			'templates',
+			'Templates/x',
+			'daily-notes/2026',
+			'lost+found',
+			'.obsidian',
+			'projects/../..',
+			'../x',
+			'/tmp',
+			'',
+			'projects//kitchen',
+			'cafe\u0301'
+		]) {
+			await assert.rejects(vault.publish(home, planned('a.md', 'x', folder)), vault.VaultError);
+		}
+	});
+
+	it('come back to the inbox if edited while undone and their folder is gone', async () => {
+		const note = planned('grout.md', '# Grout\n', place);
+		await vault.publish(home, note);
+		renameSync(path.join(home, place, 'grout.md'), marker(note.id, 'undo'));
+		writeFileSync(marker(note.id, 'undo'), 'mine now');
+		rmSync(path.join(home, place), { recursive: true });
+		assert.equal(await vault.remove(home, note), 'changed');
+		assert.equal(readFileSync(path.join(home, 'inbox/grout.md'), 'utf8'), 'mine now');
 	});
 });

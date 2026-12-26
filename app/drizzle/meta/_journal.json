@@ -78,6 +78,13 @@
       "when": 1798242395592,
       "tag": "0010_note_names_known",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1798276122629,
+      "tag": "0011_note_folders",
+      "breakpoints": true
     }
   ]
 }

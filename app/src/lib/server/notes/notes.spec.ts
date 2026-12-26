@@ -57,6 +57,7 @@ const job = async (id: string) =>
 const recording = async (id: string) =>
 	(await t.db.select().from(recordings).where(eq(recordings.id, id)))[0];
 const draft = (file: string) => ({
+	folder: 'inbox',
 	file,
 	title: file,
 	content: `# ${file}`,
@@ -234,8 +235,8 @@ describe('what is shown', () => {
 			tags: ['a', 'b'],
 			text: 'just text'
 		});
-		expect(obsidianLink('My Vault', 'a-b.md')).toBe(
-			'obsidian://open?vault=My%20Vault&file=inbox%2Fa-b'
+		expect(obsidianLink('My Vault', 'projects/my kitchen', 'a-b.md')).toBe(
+			'obsidian://open?vault=My%20Vault&file=projects%2Fmy%20kitchen%2Fa-b'
 		);
 	});
 

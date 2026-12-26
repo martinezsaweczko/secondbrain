@@ -1,12 +1,12 @@
 /**
  * Decides every tool call of a run, in code. Claude works in a private copy of the vault that
  * already lacks what it may not see (vault.ts); this keeps it inside that copy, and lets it do two
- * things: read, and create new notes directly in `inbox/`. Whatever is not listed is refused,
+ * things: read, and create new notes in the folders that exist. Whatever is not listed is refused,
  * parameters included, so a tool or an option added by an update stays out until someone looks.
  */
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { INBOX } from './vault.ts';
+import { takesNotes } from './vault.ts';
 
 export const MAX_NOTES = 10;
 export const MAX_NOTE_BYTES = 64 * 1024;
@@ -118,7 +118,7 @@ export interface GateOptions {
 export function createGate(options: GateOptions) {
 	const copy = realpathSync(options.copy);
 	const skillsDir = realpathSync(options.skillsDir);
-	/** Names of the notes let through. */
+	/** The notes let through, relative to the copy. */
 	const written = new Set<string>();
 	const refused: string[] = [];
 
@@ -166,20 +166,25 @@ export function createGate(options: GateOptions) {
 			case 'Write': {
 				if (typeof given.file_path !== 'string') return 'Not valid.';
 				const target = path.resolve(copy, given.file_path);
-				const inbox = path.join(copy, INBOX);
+				const folder = path.dirname(target);
 				const file = path.basename(target);
-				if (path.dirname(target) !== inbox || given.file_path.split(/[/\\]/).includes('..')) {
-					return 'New notes go directly in inbox/, and existing notes cannot be changed.';
+				const relative = within(copy, folder);
+				if (!relative || given.file_path.split(/[/\\]/).includes('..') || !takesNotes(relative)) {
+					return 'New notes go in a folder of the vault, but not in templates/ or daily-notes/.';
+				}
+				const info = lstatSync(folder, { throwIfNoEntry: false });
+				if (!info?.isDirectory() || realpathSync(folder) !== folder) {
+					return 'That folder does not exist, and folders cannot be made. Use an existing one.';
 				}
 				if (!allowedName(file)) return 'File names are lowercase words with hyphens, then .md.';
-				if (realpathSync(inbox) !== inbox) return 'The inbox is not a folder.';
-				if (written.has(file) || lstatSync(target, { throwIfNoEntry: false })) {
+				const note = `${relative}/${file}`;
+				if (written.has(note) || lstatSync(target, { throwIfNoEntry: false })) {
 					return 'That file exists, and existing notes cannot be changed. Choose another name.';
 				}
 				if (written.size >= MAX_NOTES) return `At most ${MAX_NOTES} notes from one recording.`;
 				const problem = noteProblem(given.content, options.secret);
 				if (problem) return problem;
-				written.add(file);
+				written.add(note);
 				return null;
 			}
 			default:

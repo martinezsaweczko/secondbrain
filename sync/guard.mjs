@@ -7,62 +7,43 @@
  *
  * Obsidian Headless treats a file that it knows and does not find as deleted by the user, and
  * deletes it on every device. The same goes for older contents: they replace the newer ones. So the
- * vault has to be exactly what the last sync left there, except for what the worker does: new notes
- * in inbox/, and a few that Undo removed.
+ * vault has to be exactly what the last sync left there, except for what the worker does: its new
+ * notes, and a few of them that Undo removed. Outside inbox/ they are told by their contents.
  */
-import { createHash } from 'node:crypto';
 import {
 	cpSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
-	readFileSync,
 	renameSync,
 	rmSync,
 	statSync
 } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { createdHere, findState, Refusal, sha256, STATE, VAULT } from './state.mjs';
 import { backupsToKeep, INBOX, maxDeletes, mayChange } from './rules.mjs';
-
-const VAULT = process.env.VAULT_DIR || '/vault';
-const STATE = process.env.STATE_DIR || '/state';
-
-class Refusal extends Error {}
 
 /** The program's own settings and list of files, for this vault. */
 function readState() {
-	const root = path.join(STATE, 'obsidian-headless', 'sync');
-	const found = [];
-	for (const id of existsSync(root) ? readdirSync(root) : []) {
-		const file = path.join(root, id, 'config.json');
-		if (!existsSync(file)) continue;
-		const config = JSON.parse(readFileSync(file, 'utf8'));
-		if (path.resolve(config.vaultPath) === path.resolve(VAULT)) found.push({ id, config });
+	const { config, database } = findState();
+	if (!existsSync(database)) return { config, complete: false, known: [], pending: new Set() };
+	const db = new DatabaseSync(database);
+	try {
+		const rows = (table) =>
+			db
+				.prepare(`SELECT data FROM ${table}`)
+				.all()
+				.map((row) => JSON.parse(row.data));
+		return {
+			config,
+			complete: db.prepare("SELECT value FROM meta WHERE key = 'initial'").get()?.value === 'false',
+			known: rows('server_files').filter((file) => !file.deleted),
+			pending: new Set(rows('pending_files').map((file) => file.path))
+		};
+	} finally {
+		db.close();
 	}
-	if (found.length > 1) throw new Refusal('This folder is set up for more than one vault.');
-	for (const { id, config } of found) {
-		const database = path.join(root, id, 'state.db');
-		if (!existsSync(database)) return { config, complete: false, known: [], pending: new Set() };
-		const db = new DatabaseSync(database);
-		try {
-			const rows = (table) =>
-				db
-					.prepare(`SELECT data FROM ${table}`)
-					.all()
-					.map((row) => JSON.parse(row.data));
-			return {
-				config,
-				complete:
-					db.prepare("SELECT value FROM meta WHERE key = 'initial'").get()?.value === 'false',
-				known: rows('server_files').filter((file) => !file.deleted),
-				pending: new Set(rows('pending_files').map((file) => file.path))
-			};
-		} finally {
-			db.close();
-		}
-	}
-	throw new Refusal('The vault is not set up yet.');
 }
 
 const KINDS = {
@@ -112,13 +93,12 @@ function readVault() {
 	return found;
 }
 
-const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
-
 function check(beforeDownload) {
 	const { config, complete, known, pending } = readState();
 	if (!complete && !beforeDownload) throw new Refusal('The first download has not finished.');
 	const synced = syncs(config);
 	const vault = readVault();
+	const created = createdHere();
 	// a download that was cut off is repaired by the next one
 	const settled = (file) => !(beforeDownload && pending.has(file));
 
@@ -129,16 +109,17 @@ function check(beforeDownload) {
 		expected.add(file.path);
 		if (!synced(file.path, file.folder) || !settled(file.path)) continue;
 		const here = vault.get(file.path);
-		if (!here && mayChange(file.path)) undone++;
+		if (!here && (mayChange(file.path) || (!file.folder && created.has(file.hash)))) undone++;
 		else if (!here || here.folder !== file.folder) problems.push(`missing: ${file.path}`);
 		else if (!file.folder && sha256(path.join(VAULT, here.real)) !== file.hash)
 			problems.push(`changed: ${file.path}`);
 	}
 	// before the first download there is nothing to compare with
 	if (complete) {
-		for (const [file, { folder }] of vault) {
+		for (const [file, { folder, real }] of vault) {
 			if (folder || expected.has(file) || mayChange(file)) continue;
-			if (synced(file, false) && settled(file)) problems.push(`unknown: ${file}`);
+			if (!synced(file, false) || !settled(file)) continue;
+			if (!/\.md$/.test(file) || !created.has(sha256(path.join(VAULT, real)))) problems.push(`unknown: ${file}`);
 		}
 	}
 
@@ -158,7 +139,7 @@ function check(beforeDownload) {
 	}
 	const limit = maxDeletes();
 	if (undone > limit)
-		throw new Refusal(`${undone} synced files are missing from ${INBOX}/ (limit ${limit}).`);
+		throw new Refusal(`${undone} synced notes of ${INBOX}/ or of the app are missing (limit ${limit}).`);
 	console.log(`Vault checked: ${files} files.`);
 }
 

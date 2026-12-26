@@ -14,7 +14,7 @@ let gate: Gate;
 beforeEach(() => {
 	dir = mkdtempSync(path.join(os.tmpdir(), 'sb-gate-'));
 	copy = path.join(dir, 'vault');
-	for (const folder of ['inbox/sub', 'ideas', '.obsidian']) {
+	for (const folder of ['inbox/sub', 'ideas', 'templates', 'daily-notes', '.obsidian']) {
 		mkdirSync(path.join(copy, folder), { recursive: true });
 	}
 	writeFileSync(path.join(dir, 'outside.md'), 'secret');
@@ -71,21 +71,29 @@ describe('reading', () => {
 });
 
 describe('writing', () => {
-	it('allows new notes in the inbox, once each', () => {
+	it('allows new notes in the folders that exist, once each', () => {
 		allows('Write', note('inbox/new-note.md'));
 		allows('Write', note(path.join(copy, 'inbox/second.md')));
 		refuses('Write', note('inbox/new-note.md'));
-		assert.deepEqual([...gate.written], ['new-note.md', 'second.md']);
+		allows('Write', note('ideas/new-note.md'));
+		allows('Write', note('inbox/sub/a.md'));
+		assert.deepEqual(
+			[...gate.written],
+			['inbox/new-note.md', 'inbox/second.md', 'ideas/new-note.md', 'inbox/sub/a.md']
+		);
 	});
 
 	it('refuses any other place or name', () => {
 		for (const file of [
 			'inbox/old.md',
 			'inbox/dangling.md',
-			'inbox/sub/a.md',
+			'templates/a.md',
+			'daily-notes/a.md',
+			'Daily-Notes/a.md',
+			'nowhere/a.md',
+			'inbox/old.md/a.md',
 			'inbox/../ideas/a.md',
 			'inbox/../inbox/a.md',
-			'ideas/a.md',
 			'a.md',
 			'../a.md',
 			'/tmp/a.md',
