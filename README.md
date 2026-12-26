@@ -2,7 +2,7 @@
 
 Press a big button, talk, and find the notes in Obsidian. Ask a question and get an answer from the notes already there.
 
-Work in progress: you can record, correct the text and get notes from it. Ask comes next. The design is in `docs/design.md`.
+You can record, correct the text and get notes from it, ask about what is in the vault, and look back at both in History. The design is in `docs/design.md`.
 
 | Folder | What it is |
 |---|---|

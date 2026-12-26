@@ -4,18 +4,19 @@ Last updated: 2026-12-25. Items marked **(proposed)** are Claude's suggestions t
 
 ## Ask flow
 
-Required by the user: ask about anything already in the vault and get an answer, summarised if needed. The details below are **(proposed)**.
+Required by the user: ask about anything already in the vault and get an answer, summarised if needed. Built on 2026-12-26.
 
 1. The user switches the main screen from Save to Ask, then speaks or types a question.
 2. Whisper transcribes a spoken question. It goes straight to Claude, without the review step.
-3. Claude searches the vault copy, reads the relevant notes and streams an answer in the language of the question.
+3. Claude searches the vault copy, reads the relevant notes and answers in the language of the question. The text is shown as it grows, but most of the 5 to 16 seconds is searching, and the answer then comes almost at once.
 4. The answer lists the notes it used, with links that open them in Obsidian. If the vault has no answer, it says so instead of guessing.
 
-- Ask has read-only tools: it cannot write to the vault or browse the web.
+- Ask has read-only tools and a private copy of the vault for each question: it cannot write to the vault or browse the web.
+- Claude cites a note by its path. The worker accepts only notes that were really opened for this question, turns the paths into numbers and picks the excerpt from the note's own words. An answer without a valid source is not shown as one.
 - Start with text search over the Markdown files. Search in both English and Spanish, because the question and the note may be in different languages. Add a semantic (embedding) index only if text search misses too much.
 - Ask is interactive, so it must not wait behind Save jobs. Questions have a queue of their own in MySQL (`questions`), which the worker looks at every half second in a loop beside the notes. The answer is written there as it grows, and the page reads it from there. This replaced the idea of an internal endpoint: no new network opening and no new key, and a question survives a restart.
 - A spoken question is a recording with `purpose` `question`. Once it is text it becomes a row in `questions` with the same id, and its audio is deleted. The transcriber takes questions before notes.
-- Questions have daily limits of their own, so that they cannot keep notes from being written.
+- Questions have daily limits of their own (60 questions or $3 in 24 hours), so that they cannot keep notes from being written. Spending is kept when a question is deleted.
 - The blocked-folders setting applies to Ask as well.
 
 ## History and notifications
@@ -29,10 +30,11 @@ Decided by the user on 2026-12-25:
 - Deleting a recording from History also removes Undo for its notes. The confirmation says so. The notes stay in Obsidian.
 - Recordings waiting for review are never deleted automatically.
 
-**(proposed)** details:
+Details, built on 2026-12-26 except notifications:
 
-- Choices: 1 month, 3 months, 6 months, 1 year, forever. A daily job deletes what is older. Shortening the period asks for confirmation, because it deletes at once. Single entries and the whole history can also be deleted by hand.
+- Choices: 1 month, 3 months, 6 months, 1 year, forever. The transcriber deletes what is older, every hour. Shortening the period asks for confirmation, because it deletes at once. Single entries and the whole history can also be deleted by hand.
 - The same period applies to transcripts and the list of past recordings. It never touches notes in Obsidian.
+- An entry's age counts from when it was finished. Only finished entries are in History and only they are deleted: never a recording that waits for review or for its notes, nor one whose notes failed. Of a deleted recording only its ids stay, so that the phone cannot upload it again.
 - Notifications use Web Push, which on iPhone only works once the app is on the home screen. The text says only that a transcript is ready, never what it contains, because it can appear on a locked screen.
 - The app always opens in Save. Undo is available until a created note has been edited in Obsidian.
 
