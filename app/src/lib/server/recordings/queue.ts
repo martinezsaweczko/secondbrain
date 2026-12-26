@@ -92,7 +92,8 @@ export async function renew(db: Db, job: Job, leaseSeconds = LEASE_SECONDS): Pro
 export async function complete(
 	db: Db,
 	job: Job,
-	heard: { text: string; language: string | null; seconds: number }
+	heard: { text: string; language: string | null; seconds: number },
+	tookMs: number | null = null
 ): Promise<boolean> {
 	const { text, cut } = fitTranscript(heard.text);
 	const result = await db
@@ -102,6 +103,7 @@ export async function complete(
 			transcript: text,
 			language: heard.language,
 			seconds: heard.seconds || job.seconds,
+			transcribeMs: tookMs,
 			errorCode: cut ? 'cut' : text ? null : 'no-speech',
 			token: null,
 			leaseUntil: null,

@@ -60,6 +60,7 @@ beforeAll(async () => {
 		vaultOwner: 'ana@example.com',
 		vaultName: 'Test Vault',
 		sync: null,
+		metricsPort: null,
 		adminEmails: new Set(['boss@example.com']),
 		google: {
 			issuer: provider.issuer,

@@ -1,0 +1,1 @@
+ALTER TABLE `recordings` ADD `transcribe_ms` int;

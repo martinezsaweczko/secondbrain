@@ -47,6 +47,16 @@ describe('settings', () => {
 	});
 });
 
+describe('the metrics port', () => {
+	it('is off unless set, and refuses what is not a port', () => {
+		expect(readSettings(env, false).metricsPort).toBeNull();
+		expect(readSettings({ ...env, METRICS_PORT: '9464' }, false).metricsPort).toBe(9464);
+		for (const METRICS_PORT of ['0', 'x', '70000', '1.5', '-1']) {
+			expect(() => readSettings({ ...env, METRICS_PORT }, false)).toThrow('METRICS_PORT');
+		}
+	});
+});
+
 describe('the sync container', () => {
 	const SYNC_URL = 'http://sync:3001';
 	const SYNC_KEY = 'k'.repeat(32);

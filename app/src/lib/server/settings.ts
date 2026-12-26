@@ -22,6 +22,7 @@ export interface Env {
 	VAULT_NAME?: string;
 	SYNC_URL?: string;
 	SYNC_KEY?: string;
+	METRICS_PORT?: string;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -40,6 +41,16 @@ function syncTarget({ SYNC_URL: url, SYNC_KEY: key }: Env) {
 	if (!url || !key) throw new Error('SYNC_URL and SYNC_KEY go together.');
 	if (key.length < 32) throw new Error('SYNC_KEY must be at least 32 characters.');
 	return { url: parseUrl(url, 'SYNC_URL').href, key };
+}
+
+/** Null: no metrics. */
+function metricsPort(raw: string | undefined) {
+	if (!raw) return null;
+	const port = Number(raw);
+	if (!Number.isInteger(port) || port < 1 || port > 65535) {
+		throw new Error('METRICS_PORT must be a port number.');
+	}
+	return port;
 }
 
 /** Secure unless switched off explicitly AND running the development server. */
@@ -79,6 +90,7 @@ export function readSettings(env: Env, dev: boolean) {
 		/** As Obsidian calls it, for links that open a note. Null: no such links. */
 		vaultName: env.VAULT_NAME?.trim() || null,
 		sync: syncTarget(env),
+		metricsPort: metricsPort(env.METRICS_PORT),
 		adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
 		google:
 			clientId && clientSecret

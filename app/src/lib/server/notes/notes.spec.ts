@@ -273,7 +273,10 @@ describe('the upgrade from v0.2.0', () => {
 			const rows = () => old.pool.query('SELECT * FROM recordings ORDER BY id').then(([r]) => r);
 			const before = await rows();
 			await runMigrations(old.url);
-			expect(await rows()).toEqual(before);
+			// newer columns may be added; every old value stays
+			const after = (await rows()) as object[];
+			expect(after).toHaveLength(5);
+			expect(after).toMatchObject(before as object[]);
 			expect(await old.db.select().from(noteJobs)).toEqual([]);
 			expect(await queue.claim(old.db, OWNER)).toBeNull();
 		} finally {

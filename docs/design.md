@@ -246,3 +246,14 @@ Agreed with the user on 2026-12-25. The main session coordinates: it plans, deci
 | Tester: never the agent that wrote the code | Sonnet; Opus for sign-in, admin and vault privacy |
 
 Small tasks stay with the coordinator. Run at most three agents at once, and never two on the same files.
+
+## Metrics
+
+Built on 2026-12-26. With `METRICS_PORT` set, the web app answers `GET /metrics` for Prometheus on that port. It is the only container that does: it reads the numbers of all steps from the database and asks the sync container for its state, so no other network rule had to open and the numbers survive restarts.
+
+- Only counts, times, states and cost. Never a text, title, file name, folder, email or id.
+- The port has no sign-in. The public route must only ever go to the app's normal port.
+- Sums cover the last 24 hours and are gauges, because rows can be deleted.
+- How long Whisper took is kept in `recordings.transcribe_ms`. Recordings from before v0.6.0 have none.
+- The Grafana dashboard, the scrape and the alert rules are in the Flux repository. No alert is sent to anyone yet: Alertmanager is off there.
+- Traces are left for later: little use with one person.

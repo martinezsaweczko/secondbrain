@@ -20,5 +20,6 @@ export const variables = defineEnvVars({
 	VAULT_OWNER_EMAIL: optional('The one person whose texts become notes. Unset: nobody’s.'),
 	VAULT_NAME: optional('The vault’s name in Obsidian, once notes sync to it. Unset: no links.'),
 	SYNC_URL: optional('The sync container, for the page that connects Obsidian. Unset: no page.'),
-	SYNC_KEY: optional('Shared with the sync container only, 32+ characters.')
+	SYNC_KEY: optional('Shared with the sync container only, 32+ characters.'),
+	METRICS_PORT: optional('Port for Prometheus, /metrics. Never route it publicly. Unset: off.')
 });

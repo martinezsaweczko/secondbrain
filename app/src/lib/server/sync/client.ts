@@ -7,8 +7,8 @@ import { seal } from './seal.ts';
 
 type Target = NonNullable<Settings['sync']>;
 
-const STATES = ['off', 'starting', 'on', 'waiting'] as const;
-const PROBLEMS = ['login', 'no-vault', 'offline', 'refused', 'unknown'] as const;
+export const STATES = ['off', 'starting', 'on', 'waiting'] as const;
+export const PROBLEMS = ['login', 'no-vault', 'offline', 'refused', 'unknown'] as const;
 const ERRORS = [
 	'invalid',
 	'installing',

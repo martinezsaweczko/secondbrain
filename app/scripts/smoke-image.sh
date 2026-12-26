@@ -15,6 +15,7 @@ NAME="${SMOKE_PREFIX:-secondbrain-smoke}-app-$$"
 DB_NAME="${SMOKE_PREFIX:-secondbrain-smoke}-db-$$"
 BASE="http://localhost:$APP_PORT"
 HEALTH_PORT=${SMOKE_HEALTH_PORT:-3402}
+METRICS_PORT=${SMOKE_METRICS_PORT:-3403}
 VOLUME="${SMOKE_PREFIX:-secondbrain-smoke}-audio-$$"
 WORKER="${SMOKE_PREFIX:-secondbrain-smoke}-worker-$$"
 WHISPER_PID=
@@ -96,7 +97,7 @@ start_app() { # name port public-origin [more run options]
 		-e GOOGLE_ISSUER="$ISSUER" -e ADMIN_EMAILS=boss@example.com \
 		-v "$VOLUME:/data/recordings" "${@:4}" "$IMAGE" >/dev/null
 }
-start_app "$NAME" "$APP_PORT" "$BASE"
+start_app "$NAME" "$APP_PORT" "$BASE" -e METRICS_PORT="$METRICS_PORT"
 
 # status and redirect target of a request: "303 http://localhost:3400/login"
 hit() { curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code} %{redirect_url}' "$@"; }
@@ -259,6 +260,14 @@ ok 'transcriber stops cleanly on SIGTERM'
 "$ENGINE" logs "$NAME" 2>&1 | grep -E 'kept words|smoke test words' && fail 'a transcript was logged'
 ok 'no transcripts in either log'
 
+expect "303 $BASE/login?next=%2Fmetrics" 'the public port has no metrics' "$BASE/metrics"
+expect 200 'metrics on their own port' "http://127.0.0.1:$METRICS_PORT/metrics"
+grep -q '^secondbrain_database_up 1$' "$WORK/body" || fail 'metrics: the database is not up'
+grep -q '^secondbrain_transcriptions_24h [1-9]' "$WORK/body" || fail 'metrics: no transcription counted'
+grep -q '^secondbrain_last_transcription_seconds ' "$WORK/body" || fail 'metrics: no transcription time'
+grep -q '@\|spoken' "$WORK/body" && fail 'metrics: an email or a text'
+ok 'metrics count the transcription, without texts or emails'
+
 decide block blocked
 expect "303 $BASE/login" 'the blocked session is cut off' -b "$READER" "$BASE/"
 sign_in reader@example.com "$READER"
@@ -315,6 +324,10 @@ for _ in $(seq 30); do curl -sf "http://127.0.0.1:$((APP_PORT + 1))/healthz" >/d
 hit "http://127.0.0.1:$((APP_PORT + 1))/fonts/familjen-grotesk-700.woff2" >/dev/null
 header strict-transport-security max-age
 ok 'HSTS for an https origin written in capitals'
+
+expect 200 'database down: metrics' "http://127.0.0.1:$METRICS_PORT/metrics"
+grep -q '^secondbrain_database_up 0$' "$WORK/body" || fail 'metrics: the outage does not show'
+ok 'metrics show that the database is down'
 
 [ "$("$ENGINE" exec "$NAME" id -u)" != 0 ] || fail 'the app runs as root'
 ok 'runs as a non-root user'

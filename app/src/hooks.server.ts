@@ -15,6 +15,7 @@ import { config } from '#lib/server/config.ts';
 import { closeDb, db, migrated } from '#lib/server/db/app.ts';
 import { within } from '#lib/server/db/limits.ts';
 import { errorResponse } from '#lib/server/error-page.ts';
+import { startMetrics } from '#lib/server/metrics/server.ts';
 import type { Handle, HandleServerError, ServerInit } from '@sveltejs/kit/hooks';
 import { securityHeaders } from '../server/headers.js';
 
@@ -38,6 +39,7 @@ export const init: ServerInit = async () => {
 	migrated().catch((err: unknown) =>
 		console.warn(`[db] not ready yet (${reason(err)}), will retry`)
 	);
+	if (settings.metricsPort) void startMetrics(settings.metricsPort, settings.sync);
 };
 
 /** Liveness and readiness: no session, and each decides for itself about the database. */

@@ -58,8 +58,9 @@ export async function run(job: queue.Job, options: WorkerOptions): Promise<'unav
 			AbortSignal.any([signal, lost.signal]),
 			(options.maxMinutes ?? DEFAULT_MAX_MINUTES) * 60
 		);
-		const kept = await queue.complete(db, job, heard);
-		const took = Math.round((Date.now() - started) / 1000);
+		const tookMs = Date.now() - started;
+		const kept = await queue.complete(db, job, heard, tookMs);
+		const took = Math.round(tookMs / 1000);
 		console.log(`[transcriber] ${job.id}: ${kept ? 'done' : 'result ignored'} after ${took} s`);
 	} catch (err) {
 		if (signal.aborted) return await queue.release(db, job);

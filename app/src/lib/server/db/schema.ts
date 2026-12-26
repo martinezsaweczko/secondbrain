@@ -92,6 +92,8 @@ export const recordings = mysqlTable(
 		/** One digit of loudness per tenth of a second, for the voice page. Goes with the audio. */
 		levels: text('levels'),
 		seconds: int('seconds').notNull().default(0),
+		/** How long Whisper took for it, for the metrics. */
+		transcribeMs: int('transcribe_ms'),
 		transcript: mediumtext('transcript'),
 		language: varchar('language', { length: 8 }),
 		attempts: int('attempts').notNull().default(0),
