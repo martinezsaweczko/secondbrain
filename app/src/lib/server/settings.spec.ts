@@ -47,6 +47,23 @@ describe('settings', () => {
 	});
 });
 
+describe('the sync container', () => {
+	const SYNC_URL = 'http://sync:3001';
+	const SYNC_KEY = 'k'.repeat(32);
+
+	it('needs an address and a long key, or neither', () => {
+		expect(readSettings(env, false).sync).toBeNull();
+		expect(readSettings({ ...env, SYNC_URL, SYNC_KEY }, false).sync).toEqual({
+			url: 'http://sync:3001/',
+			key: SYNC_KEY
+		});
+		for (const bad of [{ SYNC_URL }, { SYNC_KEY }, { SYNC_URL, SYNC_KEY: 'short' }]) {
+			expect(() => readSettings({ ...env, ...bad }, false)).toThrow('SYNC_KEY');
+		}
+		expect(() => readSettings({ ...env, SYNC_URL: 'x', SYNC_KEY }, false)).toThrow('SYNC_URL');
+	});
+});
+
 describe('isCrossSite', () => {
 	const request = (method: string, origin?: string, type = 'application/json') =>
 		new Request('https://brain.example.com/x', {

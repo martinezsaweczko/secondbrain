@@ -20,12 +20,13 @@ export async function resolveSession(
 	token: string | undefined,
 	load: (hash: string) => Promise<SessionRow | null>,
 	now = Date.now()
-): Promise<{ user: CurrentUser; hash: string; lastRenewedAt: Date } | null> {
+): Promise<{ user: CurrentUser; hash: string; createdAt: Date; lastRenewedAt: Date } | null> {
 	if (!isSessionToken(token)) return null;
 	const hash = hashToken(token);
 	const row = await load(hash);
 	if (!row || row.expiresAt.getTime() <= now) return null;
-	return { user: fromRow(row.user), hash, lastRenewedAt: row.lastRenewedAt };
+	const { createdAt, lastRenewedAt } = row;
+	return { user: fromRow(row.user), hash, createdAt, lastRenewedAt };
 }
 
 export type Access =

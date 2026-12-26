@@ -1,5 +1,7 @@
 #!/bin/sh
 # Keeps /vault in step with Obsidian Sync.
+#   serve    keep syncing, and let the web app connect Obsidian (server.mjs; used in the cluster)
+#   install  only install Obsidian Headless
 #   setup    log in and connect the vault (asks for passwords; needs a terminal)
 #   once     sync one time and stop
 #   run      keep syncing (default)
@@ -58,6 +60,12 @@ sync_vault() {
 	exec ob sync --path "$VAULT_DIR" "$@"
 }
 
+# server.mjs runs this script again for each step.
+if [ "${1:-run}" = serve ]; then
+	unset NODE_OPTIONS
+	exec node "$HERE/server.mjs"
+fi
+
 # Install the locked version once; again only when the lockfile changes.
 PROGRAM=$STATE_DIR/program
 if ! cmp -s "$HERE/pnpm-lock.yaml" "$PROGRAM/installed.yaml"; then
@@ -72,6 +80,7 @@ if ! cmp -s "$HERE/pnpm-lock.yaml" "$PROGRAM/installed.yaml"; then
 fi
 
 case "${1:-run}" in
+install) ;;
 setup)
 	: "${SYNC_VAULT:?Set SYNC_VAULT to the name of the remote vault}"
 	[ -t 0 ] || {
@@ -99,7 +108,7 @@ logout)
 	ob logout
 	;;
 *)
-	echo "Unknown command: $1 (use setup, once, run, check, status or logout)" >&2
+	echo "Unknown command: $1 (use serve, install, setup, once, run, check, status or logout)" >&2
 	exit 1
 	;;
 esac

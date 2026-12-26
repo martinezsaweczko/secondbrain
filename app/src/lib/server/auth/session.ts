@@ -45,3 +45,9 @@ export const hashToken = (token: string) => createHash('sha256').update(token).d
 
 export const needsRenewal = (lastRenewedAt: Date, now = Date.now()) =>
 	now - lastRenewedAt.getTime() > SESSION_RENEW_AFTER_SECONDS * 1000;
+
+/** For what an open session alone may not do: the person has to sign in with Google again. */
+export const RECENT_SIGN_IN_SECONDS = 10 * 60;
+
+export const signedInRecently = (signedInAt: Date | null, now = Date.now()) =>
+	!!signedInAt && now - signedInAt.getTime() < RECENT_SIGN_IN_SECONDS * 1000;

@@ -65,7 +65,12 @@ describe('session tokens', () => {
 
 describe('resolveSession', () => {
 	const token = newSessionToken();
-	const session = { user: row(), lastRenewedAt: new Date(now), expiresAt: new Date(now + 1000) };
+	const session = {
+		user: row(),
+		createdAt: new Date(now),
+		lastRenewedAt: new Date(now),
+		expiresAt: new Date(now + 1000)
+	};
 	const load = async (hash: string) => (hash === hashToken(token) ? session : null);
 
 	it('finds the person by the hash of the token, until the session expires', async () => {

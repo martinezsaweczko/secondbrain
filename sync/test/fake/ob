@@ -6,6 +6,35 @@ const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
 const { FAKE_CONFIG, FAKE_CALLS, FAKE_SEND = '[]', FAKE_DOWNLOAD, SYNC_GATE = '' } = process.env;
 const [command, ...args] = process.argv.slice(2);
 const option = (name) => args[args.indexOf(name) + 1];
+const value = (name) =>
+	args.find((arg) => arg.startsWith(`${name}=`))?.slice(name.length + 1);
+
+// what Obsidian Headless 0.0.14 says and how it ends, for an invented account
+const { FAKE_ACCOUNT } = process.env;
+const fail = (code, text) => {
+	console.error(text);
+	process.exit(code);
+};
+if (['login', 'logout', 'sync-setup'].includes(command)) {
+	const account = JSON.parse(FAKE_ACCOUNT);
+	appendFileSync(FAKE_CALLS, `${command} argv=${readFileSync('/proc/self/cmdline', 'utf8').split('\0').length}\n`);
+	if (command === 'login') {
+		if (account.offline) fail(2, 'Login failed: TypeError: fetch failed');
+		if (value('--email') !== account.email || value('--password') !== account.password)
+			fail(2, `Login failed: Error: check your email and password ${value('--password')}`);
+		if (account.code && !value('--mfa')) fail(2, 'Login failed: Error: 2FA code is required');
+		if (account.code && value('--mfa') !== account.code)
+			fail(2, 'Login failed: Error: 2FA code is incorrect');
+		console.log(`Logged in as ${account.email}`);
+	}
+	if (command === 'sync-setup') {
+		if (value('--vault') !== account.vault) fail(3, 'Vault not found.');
+		if (account.vaultPassword && !value('--password')) fail(2, 'Password not provided.');
+		if (account.vaultPassword && value('--password') !== account.vaultPassword)
+			fail(2, 'Failed to validate password.');
+	}
+	process.exit(0);
+}
 const config = JSON.parse(readFileSync(FAKE_CONFIG, 'utf8'));
 
 if (command === 'sync-config') {
@@ -34,5 +63,9 @@ if (command === 'sync-config') {
 				appendFileSync(FAKE_CALLS, `sent ${message.op} ${path}\n`);
 			}
 		}
+	}	if (process.env.FAKE_SAY) console.error(process.env.FAKE_SAY);
+	else if (process.env.FAKE_STAY) {
+		console.log('Fully synced');
+		if (how === 'continuous') setInterval(() => {}, 1000);
 	}
 }

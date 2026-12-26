@@ -20,6 +20,8 @@ export interface Env {
 	MAX_AUDIO_MINUTES?: string;
 	VAULT_OWNER_EMAIL?: string;
 	VAULT_NAME?: string;
+	SYNC_URL?: string;
+	SYNC_KEY?: string;
 }
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -30,6 +32,14 @@ function parseUrl(raw: string, name: string): URL {
 	} catch {
 		throw new Error(`${name} is not a valid URL.`);
 	}
+}
+
+/** Where the sync container is, and the key both have. Null: Obsidian is not connected from here. */
+function syncTarget({ SYNC_URL: url, SYNC_KEY: key }: Env) {
+	if (!url && !key) return null;
+	if (!url || !key) throw new Error('SYNC_URL and SYNC_KEY go together.');
+	if (key.length < 32) throw new Error('SYNC_KEY must be at least 32 characters.');
+	return { url: parseUrl(url, 'SYNC_URL').href, key };
 }
 
 /** Secure unless switched off explicitly AND running the development server. */
@@ -68,6 +78,7 @@ export function readSettings(env: Env, dev: boolean) {
 		vaultOwner: parseVaultOwner(env.VAULT_OWNER_EMAIL),
 		/** As Obsidian calls it, for links that open a note. Null: no such links. */
 		vaultName: env.VAULT_NAME?.trim() || null,
+		sync: syncTarget(env),
 		adminEmails: parseAdminEmails(env.ADMIN_EMAILS),
 		google:
 			clientId && clientSecret

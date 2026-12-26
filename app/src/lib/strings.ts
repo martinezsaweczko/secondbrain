@@ -296,6 +296,9 @@ export const strings = {
 					? '1 person is waiting to be let in.'
 					: `${n} people are waiting to be let in.`,
 		managePeople: 'Manage people',
+		obsidian: 'Obsidian',
+		obsidianHelp: 'Where your notes go. Only you, as admin, see this.',
+		manageObsidian: 'Obsidian connection',
 		account: 'Account',
 		signOut: 'Sign out',
 		signOutEverywhere: 'Sign out everywhere',
@@ -365,6 +368,60 @@ export const strings = {
 			self: 'You can’t block yourself.',
 			'last-admin': 'There has to be at least one admin.',
 			'invalid-state': 'That account changed in the meantime. Reload the page.'
+		}
+	},
+
+	obsidian: {
+		title: 'Obsidian',
+		intro: (vault: string | null) =>
+			`Notes reach your devices through Obsidian Sync${vault ? `, in the vault “${vault}”` : ''}.`,
+		off: 'Not connected',
+		offHelp: 'Sign in with your Obsidian account to connect.',
+		lost: 'Obsidian signed you out',
+		lostHelp: 'New notes wait on the server until you connect again.',
+		states: { starting: 'Connecting…', on: 'Connected', waiting: 'Sync has stopped' },
+		firstTime: 'Getting your vault. This can take a few minutes the first time.',
+		synced: 'Last change synced:',
+		refused:
+			'A safety check stopped it before anything was sent. The log of the sync container says why.',
+		stopped: 'It tries again by itself. If this stays, look at the log of the sync container.',
+		installing: 'Getting ready',
+		installingHelp: 'The server is installing Obsidian’s sync program. This takes a minute or two.',
+		unreachable: 'The sync program doesn’t answer',
+		unreachableHelp: 'It may be restarting. Reload this page in a minute.',
+		again:
+			'To change the connection, sign in with Google again. It then stays open for 10 minutes.',
+		signInAgain: 'Sign in with Google again',
+		email: 'Obsidian email',
+		password: 'Obsidian password',
+		code: 'Two-factor code',
+		codeHelp: 'Only if your Obsidian account asks for one.',
+		vaultPassword: 'Vault encryption password',
+		vaultPasswordHelp: 'Only if you chose your own encryption password for this vault.',
+		connect: 'Connect',
+		connecting: 'Connecting…',
+		privacy:
+			'Your passwords go straight to the sync program and are not saved. It keeps only Obsidian’s login token and the key to your vault.',
+		disconnect: 'Disconnect',
+		confirm: {
+			title: 'Disconnect Obsidian?',
+			text: 'New notes stay on the server until you connect again. The server keeps its copy of your vault, and nothing is deleted from your devices.'
+		},
+		done: { connected: 'Obsidian is connected', disconnected: 'Obsidian is disconnected' },
+		errors: {
+			again: 'Your sign-in is more than 10 minutes old. Sign in with Google again.',
+			invalid: 'Enter your Obsidian email and password.',
+			installing: 'The server isn’t ready yet. Try again in a minute.',
+			busy: 'Another change is still running. Try again in a moment.',
+			network: 'Obsidian didn’t answer. Try again in a few minutes.',
+			login: 'Obsidian didn’t accept that email and password.',
+			code: 'Obsidian didn’t accept that two-factor code. Enter a new one.',
+			'code-needed': 'Your account needs a two-factor code. Enter it and connect again.',
+			'vault-password': 'That vault encryption password isn’t right.',
+			'vault-password-needed': 'This vault has its own encryption password. Enter it too.',
+			'no-vault': 'This Obsidian account doesn’t have that vault.',
+			unknown: 'That didn’t work. Try again in a moment.',
+			unreachable: 'The sync program didn’t answer. Reload the page to see if it worked.'
 		}
 	},
 

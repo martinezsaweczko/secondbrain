@@ -129,6 +129,16 @@ Checked on 2026-12-25 in Obsidian's documentation and in the source of `obsidian
 - Do not run it on a computer that also syncs the same vault with the desktop app.
 - It is an open beta with version 0.0.x and no open-source licence, so pin the version. The public image does not contain it; the container installs it into `/state` on first start.
 
+### Connecting Obsidian from the web app
+
+Asked for by the user on 2026-12-26, so that nobody needs a terminal in the cluster. There the container runs `serve` (`sync/server.mjs`), which keeps `run` going, tries again when it stops, and answers the page Settings > Obsidian connection. `setup` by hand still works.
+
+- The login goes from the browser through the web app to the sync container, which gives it to Obsidian Headless on stdin. It is never stored, logged or put on a command line. The container keeps what a login by hand leaves there too: the login token and the vault's key.
+- Messages between the two are encrypted and signed with `SYNC_KEY` (`seal.mjs`, `seal.ts`), are good for a minute and only once. Only these two containers have the key. The worker, in the same pod, must not get it. A NetworkPolicy lets only the web app reach port 3001.
+- The page is for admins, and changes need a sign-in with Google less than 10 minutes old. Google may offer the account without asking for its password, so this protects against a stolen session cookie, not against someone who holds an unlocked phone.
+- What remains: somebody who controls the web app can read the login while it is typed.
+- Disconnecting ends the login but keeps the vault's key and the list of synced files. Without that list, notes deleted elsewhere would come back.
+
 ### Two-way sync
 
 What the program does without guards, seen by running 0.0.14 against a local stand-in for the server:

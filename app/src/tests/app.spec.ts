@@ -59,6 +59,7 @@ beforeAll(async () => {
 		cookieSecure: true,
 		vaultOwner: 'ana@example.com',
 		vaultName: 'Test Vault',
+		sync: null,
 		adminEmails: new Set(['boss@example.com']),
 		google: {
 			issuer: provider.issuer,

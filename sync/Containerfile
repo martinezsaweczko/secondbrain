@@ -3,7 +3,8 @@
 FROM docker.io/library/node:24-slim
 ENV COREPACK_HOME=/opt/corepack
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml entrypoint.sh gate.mjs deletions.mjs guard.mjs rules.mjs ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml entrypoint.sh gate.mjs deletions.mjs guard.mjs rules.mjs \
+	seal.mjs private-args.mjs server.mjs ./
 RUN corepack enable && corepack install && pnpm --version \
 	&& useradd --uid 10001 --no-create-home vault \
 	&& mkdir -p /vault /state \

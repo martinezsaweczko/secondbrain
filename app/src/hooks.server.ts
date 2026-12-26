@@ -78,6 +78,7 @@ const toLogin = () => new Response(null, { status: 303, headers: { location: '/l
 
 const guarded: Handle = async ({ event, resolve }) => {
 	event.locals.user = null;
+	event.locals.signedInAt = null;
 	// On a remote request Kit fills event.route and event.url from a header the caller chooses, so
 	// neither is believed. Remote functions are off; if one is ever added under /admin it must
 	// call requireAdmin itself, because this hook cannot tell which function is being called.
@@ -94,6 +95,7 @@ const guarded: Handle = async ({ event, resolve }) => {
 		await within(migrated(), MIGRATION_WAIT_MS);
 		session = await resolveSession(token, (hash) => sessionCache.get(hash));
 		event.locals.user = session?.user ?? null;
+		event.locals.signedInAt = session?.createdAt ?? null;
 	} catch (err) {
 		return unavailable(err); // fail closed: without the database nobody is let in
 	}

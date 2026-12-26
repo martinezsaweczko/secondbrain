@@ -30,6 +30,18 @@
 		</section>
 	{/if}
 
+	{#if data.obsidian}
+		<section class="set">
+			<div>
+				<h2 class="t2">{t.obsidian}</h2>
+				<p class="small soft help">{t.obsidianHelp}</p>
+			</div>
+			<div class="body">
+				<a class="btn sm" href={resolve('/admin/obsidian')}>{t.manageObsidian}</a>
+			</div>
+		</section>
+	{/if}
+
 	<section class="set">
 		<div><h2 class="t2">{t.account}</h2></div>
 		<div class="body">

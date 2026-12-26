@@ -122,7 +122,8 @@ services:
   # A copy of the Obsidian vault. Only starts when asked for: podman compose --profile vault up sync
   # By default it only downloads. SYNC_MODE=bidirectional also sends what changed in inbox/ to the
   # real vault, with the guards described under "Vault sync" in docs/design.md.
-  # Never mount a folder that the desktop app also syncs.
+  # Never mount a folder that the desktop app also syncs. In the cluster it runs `serve` instead, so
+  # that the web app can connect Obsidian.
   sync:
     profiles: ["vault"]
     build:

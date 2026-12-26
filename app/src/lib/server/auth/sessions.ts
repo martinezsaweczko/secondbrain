@@ -11,6 +11,7 @@ import {
 
 export interface SessionRow {
 	user: UserRow;
+	createdAt: Date;
 	lastRenewedAt: Date;
 	expiresAt: Date;
 }
@@ -63,6 +64,7 @@ export async function findSession(db: Db, hash: string): Promise<SessionRow | nu
 	const [row] = await db
 		.select({
 			user: users,
+			createdAt: sessions.createdAt,
 			lastRenewedAt: sessions.lastRenewedAt,
 			expiresAt: sessions.expiresAt
 		})

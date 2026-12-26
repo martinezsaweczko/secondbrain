@@ -18,5 +18,7 @@ export const variables = defineEnvVars({
 	RECORDINGS_DIR: optional('Where audio is kept until its transcript is saved.'),
 	MAX_AUDIO_MINUTES: optional('Longest recording, 60 unless set. Keep equal to Whisper’s.'),
 	VAULT_OWNER_EMAIL: optional('The one person whose texts become notes. Unset: nobody’s.'),
-	VAULT_NAME: optional('The vault’s name in Obsidian, once notes sync to it. Unset: no links.')
+	VAULT_NAME: optional('The vault’s name in Obsidian, once notes sync to it. Unset: no links.'),
+	SYNC_URL: optional('The sync container, for the page that connects Obsidian. Unset: no page.'),
+	SYNC_KEY: optional('Shared with the sync container only, 32+ characters.')
 });
