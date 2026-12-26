@@ -167,8 +167,15 @@ Works at the harbour. Her sister lives in Vigo. She prefers calls after six.
 			excerpt: 'Phone: 555 0101, ask for Ana'
 		});
 		assert.match(sourceOf('people/ana.md', note, answer, 2).excerpt, /Her sister lives in Vigo\./);
-		assert.match(excerptOf(note, 'Nació el 02/04 de 1988'), /^birthday: 1988-04-02$/);
-		assert.match(excerptOf(note, 'nothing alike'), /^Works at the harbour\./);
+		assert.match(excerptOf(note, ['Nació el 02/04 de 1988']), /^birthday: 1988-04-02$/);
+		assert.match(excerptOf(note, ['nothing alike']), /^Works at the harbour\./);
+	});
+
+	it('has the words of its first claim, and never a heading', () => {
+		const answer = 'Vive en Vigo la hermana [1]. Su teléfono es el 555 0101 [1].';
+		assert.match(sourceOf('people/ana.md', note, answer, 1).excerpt, /Vigo/);
+		const day = '# 2026-12-24\n\nPainted the hull.\n\n## Notes for 24\n';
+		assert.equal(excerptOf(day, ['El 24 de diciembre se pintó']), 'Painted the hull.');
 	});
 
 	it('has the date of a daily note, and none that is not one', () => {
@@ -183,7 +190,7 @@ Works at the harbour. Her sister lives in Vigo. She prefers calls after six.
 
 	it('has an excerpt that is short, and in the note', () => {
 		const long = `${'Una frase larga sobre el suelo de la cocina '.repeat(20)}azulejo final`;
-		const text = excerptOf(long, 'azulejo');
+		const text = excerptOf(long, ['azulejo']);
 		assert.ok(text.length > 100 && text.length <= 200);
 		assert.ok(long.includes(text));
 		assert.deepEqual(sourceOf('a/empty.md', '', '', 1), {

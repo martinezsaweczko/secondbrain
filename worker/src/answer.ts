@@ -200,34 +200,35 @@ function* pieces(text: string): Generator<string> {
 
 /**
  * The words of the note that are closest to what the answer says with it: those that share the most
- * words with the claim, where a word that is all over the note counts little.
+ * words with the first claim that shares any, where a word that is all over the note counts little.
  */
-export function excerptOf(content: string, claim: string): string {
+export function excerptOf(content: string, claims: string[]): string {
 	const properties = FRONTMATTER.exec(content);
-	const body = content.slice(properties?.[0].length ?? 0).split(/\r?\n/);
-	const isText = (raw: string) => !/^\s*(?:#{1,6}\s|```|~~~|[-*_|:\s]*$)/.test(raw);
-	const texts = body.filter(isText).map(plain).filter(Boolean);
-	const other = [
-		...body.filter((raw) => !isText(raw)).map(plain),
-		// a birthday or an address may be a property only
-		...(properties?.[1].split(/\r?\n/).filter((raw) => /^[\w -]+:\s*\S/.test(raw)) ?? []).map(plain)
-	].filter((text) => /[\p{L}\d]/u.test(text));
-	const all = [...texts, ...other].flatMap((text) => [...pieces(text)]);
+	const texts = content
+		.slice(properties?.[0].length ?? 0)
+		.split(/\r?\n/)
+		.filter((raw) => !/^\s*(?:#{1,6}\s|```|~~~|[-*_|:\s]*$)/.test(raw));
+	// a birthday or an address may be a property only
+	const values = properties?.[1].split(/\r?\n/).filter((raw) => /^[\w -]+:\s*\S/.test(raw)) ?? [];
+	const all = texts.map(plain).flatMap((text) => [...pieces(text)]);
+	const start = all.find((text) => /[\p{L}\d]/u.test(text)) ?? '';
+	all.push(...values.map((raw) => cut(plain(raw))));
 	const held = all.map(words);
 	const often = new Map<string, number>();
 	for (const set of held) for (const word of set) often.set(word, (often.get(word) ?? 0) + 1);
-	const wanted = [...words(claim)];
-	let best = 0;
-	let score = 0;
-	held.forEach((set, index) => {
-		const sum = wanted.reduce((n, word) => n + (set.has(word) ? 1 / often.get(word)! : 0), 0);
-		if (sum > score) [best, score] = [index, sum];
-	});
-	return all[best] ?? '';
+	for (const claim of claims) {
+		const wanted = [...words(claim)];
+		const scores = held.map((set) =>
+			wanted.reduce((sum, word) => sum + (set.has(word) ? 1 / often.get(word)! : 0), 0)
+		);
+		const best = Math.max(0, ...scores);
+		if (best) return all[scores.indexOf(best)];
+	}
+	return start;
 }
 
 /** What the answer says before each `[number]`. */
-function claimsFor(answer: string, number: number): string {
+function claimsFor(answer: string, number: number): string[] {
 	const claims: string[] = [];
 	for (const text of answer.split('\n')) {
 		const parts = text.split(/((?:\[\d+\][ ,]*)+)/);
@@ -235,7 +236,7 @@ function claimsFor(answer: string, number: number): string {
 			if (parts[i].includes(`[${number}]`)) claims.push(parts[i - 1]);
 		}
 	}
-	return claims.join(' ');
+	return claims;
 }
 
 const realDate = (text: string | undefined) => {

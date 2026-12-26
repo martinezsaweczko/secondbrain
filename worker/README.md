@@ -21,6 +21,7 @@ All runs of the last 24 hours together may not pass `NOTES_MAX_DAILY_RUNS` (40) 
 `src/questions.ts` looks for a question every half second, `src/ask.ts` has Claude answer it with the skill `answer-from-vault`, and `src/answer.ts` turns what Claude wrote into what the app shows.
 
 - Claude writes the answer as text between two marks and cites notes by path, `[[people/ana.md]]`. So it can be shown while it is written (`questions.answer`, at most twice a second), and code checks each citation. A structured result could not be shown before its end.
+- With Sonnet 5.6 (measured 2026-12-26) the API sends the text that follows a thinking block all at once, so an answer mostly appears whole. That is not the worker holding it back.
 - Only a note that Claude opened with Read in this run can be a source. Other citations are dropped, and an answer without any source is not shown: it fails, and is tried once more.
 - The app gets paragraphs, `- ` and `1. ` lists and `**bold**`, with `[1]`, `[2]` for the sources in the order of first use. Everything else is removed.
 - The excerpt of a source is chosen by code from the note itself, without its Markdown.
