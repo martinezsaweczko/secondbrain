@@ -31,7 +31,8 @@ COPY --from=build /app/server ./server
 # the transcriber runs these sources as they are (Node strips the types)
 COPY --from=build /app/src/lib/server/db ./src/lib/server/db
 COPY --from=build /app/src/lib/server/recordings ./src/lib/server/recordings
-COPY --from=build /app/src/lib/recording.ts ./src/lib/recording.ts
+COPY --from=build /app/src/lib/server/history ./src/lib/server/history
+COPY --from=build /app/src/lib/recording.ts /app/src/lib/history.ts ./src/lib/
 # migrations, applied by the server at startup
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=deps /app/node_modules ./node_modules
