@@ -12,6 +12,7 @@ ENGINE=${ENGINE:-podman}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 P="${SMOKE_PREFIX:-secondbrain-smoke}-notes-$$"
 DB="$P-db" WORKER="$P-worker" CLAUDE="$P-claude" VAULT="$P-vault" STATE="$P-state"
+OFFLINE="$P-offline" OFFLINE_STATE="$P-offline-state"
 
 cleanup() {
 	status=$?
@@ -19,10 +20,10 @@ cleanup() {
 		echo "--- smoke test failed (exit $status); worker logs:"
 		"$ENGINE" logs "$WORKER" 2>&1 || true
 	fi
-	"$ENGINE" rm -f -v "$WORKER" "$CLAUDE" >/dev/null 2>&1 || true
+	"$ENGINE" rm -f -v "$WORKER" "$OFFLINE" "$CLAUDE" >/dev/null 2>&1 || true
 	# last: the others use its network, and it cannot go while they are there
 	"$ENGINE" rm -f -v "$DB" >/dev/null 2>&1 || true
-	"$ENGINE" volume rm "$VAULT" "$STATE" >/dev/null 2>&1 || true
+	"$ENGINE" volume rm "$VAULT" "$STATE" "$OFFLINE_STATE" >/dev/null 2>&1 || true
 	exit "$status"
 }
 trap cleanup EXIT
@@ -60,32 +61,29 @@ SQL
 	-v "$ROOT/worker/test/fake-claude.ts:/srv/worker/fake-claude.ts:ro,z" "$IMAGE" \
 	node fake-claude.ts 8080 >/dev/null
 in_worker() { "$ENGINE" exec "$WORKER" "$@"; }
-probe() {
-	in_worker node -e "fetch('http://127.0.0.1:3000/$1').then(r=>console.log(r.status),()=>console.log(0))"
+probe() { # this page, in this container
+	"$ENGINE" exec "${2:-$WORKER}" node -e "fetch('http://127.0.0.1:3000/$1').then(r=>console.log(r.status),()=>console.log(0))"
 }
-start_worker() { # with this network
-	"$ENGINE" rm -f -v "$WORKER" >/dev/null 2>&1 || true
-	"$ENGINE" run -d --name "$WORKER" --network "$1" \
+start_worker() { # with this network, name and program volume
+	local name=${2:-$WORKER}
+	"$ENGINE" rm -f -v "$name" >/dev/null 2>&1 || true
+	"$ENGINE" run -d --name "$name" --network "$1" \
 		--read-only --tmpfs /tmp --cap-drop all --security-opt no-new-privileges \
 		-e DATABASE_URL='mysql://root:smoke-only@127.0.0.1:3306/secondbrain?allowPublicKeyRetrieval=true' \
 		-e VAULT_OWNER_EMAIL=owner@example.com -e ANTHROPIC_API_KEY=not-a-real-key \
-		-e ANTHROPIC_BASE_URL=http://127.0.0.1:8080 -v "$VAULT:/vault" -v "$STATE:/state" "$IMAGE" >/dev/null
+		-e ANTHROPIC_BASE_URL=http://127.0.0.1:8080 -v "$VAULT:/vault" -v "${3:-$STATE}:/state" "$IMAGE" >/dev/null
 }
-logs() { "$ENGINE" logs "$WORKER" 2>&1; }
-logged() { # wait for this text, at most so many seconds
+logs() { "$ENGINE" logs "${1:-$WORKER}" 2>&1; }
+logged() { # wait for this text, at most so many seconds, in this container
 	for _ in $(seq "$2"); do
-		grep -q "$1" <<<"$(logs)" && return
+		grep -q "$1" <<<"$(logs "${3:-$WORKER}")" && return
 		sleep 1
 	done
 	fail "not in the log: $1"
 }
 
-start_worker "container:$DB"
-logged 'could not install Claude Code (ERR_PNPM_[A-Z_]*)' 120
-[ "$(probe healthz)" = 200 ] || fail 'healthz while it cannot install'
-[ "$(probe readyz)" = 503 ] || fail 'ready without Claude Code'
-[ "$(echo 'SELECT state FROM note_jobs' | sql)" = queued ] || fail 'a job was taken without Claude Code'
-ok 'without a network it stays alive, is not ready, and tries again'
+# it takes pnpm more than a minute to give up, so this one tries while the other installs
+start_worker "container:$DB" "$OFFLINE" "$OFFLINE_STATE"
 
 start_worker "${SMOKE_NETWORK:-podman}"
 logged 'installing Claude Code' 30
@@ -96,6 +94,13 @@ start_worker "${SMOKE_NETWORK:-podman}"
 logged 'Claude Code is installed' 600
 [ "$(in_worker sh -c 'ls -A /state/program | wc -l')" = 1 ] || fail 'an unfinished install was left'
 ok 'installs Claude Code, also after being killed halfway'
+
+logged 'could not install Claude Code (ERR_PNPM_[A-Z_]*)' 120 "$OFFLINE"
+[ "$(probe healthz "$OFFLINE")" = 200 ] || fail 'healthz while it cannot install'
+[ "$(probe readyz "$OFFLINE")" = 503 ] || fail 'ready without Claude Code'
+[ "$(echo 'SELECT state FROM note_jobs' | sql)" = queued ] || fail 'a job was taken without Claude Code'
+"$ENGINE" rm -f -v "$OFFLINE" >/dev/null
+ok 'without a network it stays alive, is not ready, and tries again'
 
 start_worker "container:$DB"
 state() { echo 'SELECT state FROM note_jobs' | sql; }

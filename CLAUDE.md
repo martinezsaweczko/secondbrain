@@ -26,7 +26,7 @@ Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin p
 ## Git and releases
 
 - **Public** repository: `martinezsaweczko/secondbrain`, branch `main`. Never commit credentials, transcripts, notes or new details of the home network. Conventional commit messages (`feat:`, `fix:`, `docs:`).
-- A `vX.Y.Z` tag on `main` publishes the images to GHCR and creates the release (`.github/workflows/pipeline.yml`). Flux deploys from `/home/david/Externo/k8s-homelab-gitops`.
+- Every push to `main` tests, builds and checks the images. A `vX.Y.Z` tag on `main` publishes those same images to GHCR and creates the release, if that run passed (`.github/workflows/pipeline.yml`). Do not push to `main` again while a release waits for its run: that cancels it. Flux deploys from `/home/david/Externo/k8s-homelab-gitops`.
 
 ## Safety rules
 
