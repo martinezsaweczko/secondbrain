@@ -108,6 +108,31 @@ describe('the format', () => {
 			growing(`<answer>${piece.repeat(8000 / piece.length)}`, find);
 		assert.ok(Date.now() - started < 3000);
 	});
+
+	it('is quick for notes made of one long odd line', () => {
+		const started = Date.now();
+		for (const piece of ['[', '<', '[[', '[](', '[[a|', '==a ', ' ', '\n', 'a. ', '- ']) {
+			const note = `# T\n${piece.repeat(300_000 / piece.length)}x`;
+			assert.equal(sourceOf('a.md', note, 'word [1]', 1).title, 'T');
+		}
+		format('\n'.repeat(20_000), find);
+		assert.ok(Date.now() - started < 5000);
+	});
+
+	it('finds the words in the middle of a very long paragraph', () => {
+		const note = `# T\n${'relleno sin nada. '.repeat(400)}La llave la tiene Marta. ${'Otra cosa. '.repeat(400)}`;
+		assert.match(sourceOf('a.md', note, 'Marta tiene la llave [1]', 1).excerpt, /Marta/);
+	});
+
+	it('leaves no number, tag or link that only its markup kept apart', () => {
+		for (const forged of ['[==1==]', '[~~7~~]', '[*1*]', '[()1]', '[_2_]', '[****1]']) {
+			assert.equal(format(`x ${forged} [[people/ana.md]]`, find).text, 'x [1]');
+		}
+		assert.doesNotMatch(
+			format('<==script>a</==script> [a]==(http://e.example)', find).text,
+			/[<>(]/
+		);
+	});
 });
 
 describe('while it is written', () => {

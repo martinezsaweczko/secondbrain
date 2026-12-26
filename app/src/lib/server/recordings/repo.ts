@@ -98,6 +98,8 @@ export async function store(db: Db, dir: string, userId: number, upload: Upload)
 				.where(
 					and(
 						eq(recordings.userId, userId),
+						// questions that failed must not keep notes out
+						eq(recordings.purpose, upload.purpose ?? 'note'),
 						inArray(recordings.state, ['uploaded', 'transcribing', 'failed'])
 					)
 				);

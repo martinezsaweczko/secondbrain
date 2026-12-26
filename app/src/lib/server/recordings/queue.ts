@@ -92,7 +92,7 @@ export async function renew(db: Db, job: Job, leaseSeconds = LEASE_SECONDS): Pro
 	return affected(result) > 0;
 }
 
-/** A question longer than this is cut. It was meant as a note. */
+/** In characters. What is longer was meant as a note. */
 export const MAX_QUESTION = 4000;
 
 /** The spoken question is text now: it leaves the recordings and waits for the worker. */
@@ -120,7 +120,7 @@ async function completeQuestion(
 		await tx.insert(questions).values({
 			id: mine.id,
 			userId: mine.userId,
-			text: [...text].slice(0, MAX_QUESTION).join(''),
+			text,
 			timezone: mine.timezone,
 			askedAt: mine.recordedAt,
 			updatedAt: new Date()
@@ -137,17 +137,22 @@ export async function complete(
 ): Promise<boolean> {
 	const { text, cut } = fitTranscript(heard.text);
 	if (job.purpose === 'question') {
-		if (text.trim()) {
-			const seconds = heard.seconds || job.seconds;
-			return completeQuestion(db, job, text.trim(), { seconds, transcribeMs: tookMs });
+		const question = text.trim();
+		if (!question) {
+			await fail(db, job, 'no-speech', true);
+			return false;
 		}
-		await fail(db, job, 'no-speech', true);
-		return false;
+		if ([...question].length <= MAX_QUESTION) {
+			const seconds = heard.seconds || job.seconds;
+			return completeQuestion(db, job, question, { seconds, transcribeMs: tookMs });
+		}
+		// too much to throw any of it away: the person decides at the review
 	}
 	const result = await db
 		.update(recordings)
 		.set({
 			state: 'review',
+			purpose: 'note',
 			transcript: text,
 			language: heard.language,
 			seconds: heard.seconds || job.seconds,
@@ -202,10 +207,44 @@ export async function closeExhausted(db: Db) {
 }
 
 /**
+ * A transcriber older than the questions leaves them for review, where nobody sees them. During an
+ * update it can run beside a web app that already takes questions.
+ */
+async function adoptQuestions(db: Db) {
+	const lost = and(eq(recordings.purpose, 'question'), eq(recordings.state, 'review'));
+	for (const { id } of await db.select({ id: recordings.id }).from(recordings).where(lost)) {
+		await db.transaction(async (tx) => {
+			const [row] = await tx
+				.select()
+				.from(recordings)
+				.where(and(eq(recordings.id, id), lost))
+				.for('update');
+			if (!row) return;
+			const text = row.transcript?.trim() ?? '';
+			const asked = text && [...text].length <= MAX_QUESTION;
+			await tx
+				.update(recordings)
+				.set(asked ? { state: 'discarded', transcript: null } : { purpose: 'note' })
+				.where(eq(recordings.id, id));
+			if (!asked) return;
+			await tx.insert(questions).values({
+				id,
+				userId: row.userId,
+				text,
+				timezone: row.timezone,
+				askedAt: row.recordedAt,
+				updatedAt: new Date()
+			});
+		});
+	}
+}
+
+/**
  * Removes what a crash left behind: audio of recordings already saved or discarded, and half
  * uploads. Recordings waiting for review, or in any other state, are never touched.
  */
 export async function cleanUp(db: Db, dir: string) {
+	await adoptQuestions(db);
 	const rows = await db
 		.select({ id: recordings.id, file: recordings.audioFile })
 		.from(recordings)

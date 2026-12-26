@@ -61,7 +61,7 @@ export async function databaseMetrics(db: Db): Promise<string> {
 			FROM note_jobs WHERE state = 'failed' GROUP BY reason
 		UNION ALL
 		SELECT 'ask', COALESCE(error_code, 'unknown') reason, COUNT(*)
-			FROM questions WHERE state = 'failed' GROUP BY reason`);
+			FROM questions WHERE state = 'failed' AND updated_at > ${LAST_DAY} GROUP BY reason`);
 	const [heard] = await rows(sql`
 		SELECT COUNT(*) n, COALESCE(SUM(seconds), 0) audio, COALESCE(SUM(transcribe_ms), 0) / 1000 took
 		FROM recordings WHERE transcribe_ms IS NOT NULL AND started_at > ${LAST_DAY}`);

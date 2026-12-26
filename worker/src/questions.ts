@@ -48,6 +48,8 @@ async function reply(
 			readOnly: true
 		});
 		const copied = Date.now();
+		// a run counts for the daily limits even if it never gets to Claude
+		signal.throwIfAborted();
 		const begun = await queue.startRun(db, job, ask.model, {
 			runs: ask.maxDailyRuns,
 			costUsd: ask.maxDailyCostUsd,

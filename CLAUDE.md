@@ -2,7 +2,7 @@
 
 Personal web app: tap a big button, record voice, transcribe it with Whisper, then Claude with skills turns the transcript into notes in the user's Obsidian vault.
 
-Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin panel, recording, transcript review and notes; `worker/` writes the notes. Ask is not built yet. Read `docs/design.md` before designing or building anything.
+Status: the Whisper service in `whisper/` works. `app/` has sign-in, the admin panel, recording, transcript review, notes, Ask and History; `worker/` writes the notes and answers the questions. Read `docs/design.md` before designing or building anything.
 
 ## Fixed requirements (from the user)
 

@@ -10,7 +10,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
 import { noteJobs, noteRuns, notes, recordings, type NoteRow } from '../db/schema.ts';
-import { affected, fromNow, now } from '../db/sql.ts';
+import { affected, fromNow, now, retried } from '../db/sql.ts';
 
 export const MAX_ATTEMPTS = 3;
 export const LEASE_SECONDS = 90;
@@ -258,15 +258,16 @@ export async function startRun(
 ): Promise<number | 'limit' | 'lost'> {
 	const recent = sql`FROM (SELECT cost_usd FROM note_runs
 		WHERE kind = 'notes' AND created_at > TIMESTAMPADD(HOUR, -24, UTC_TIMESTAMP(3))) recent`;
-	const result = (await db.execute(sql`
+	// the notes and the questions start runs at the same time
+	const result = (await retried(() =>
+		db.execute(sql`
 		INSERT INTO note_runs (recording_id, model, outcome, duration_ms, created_at)
 		SELECT j.recording_id, ${model}, 'started', 0, ${now} FROM note_jobs j
 		WHERE ${held(job)}
 		  AND (SELECT COUNT(*) ${recent}) < ${limit.runs}
 		  AND (SELECT COALESCE(SUM(COALESCE(cost_usd, ${limit.runCostUsd})), 0) ${recent})
-		      + ${limit.runCostUsd} <= ${limit.costUsd}`)) as unknown as [
-		{ affectedRows: number; insertId: number }
-	];
+		      + ${limit.runCostUsd} <= ${limit.costUsd}`)
+	)) as unknown as [{ affectedRows: number; insertId: number }];
 	if (affected(result) > 0) return result[0].insertId;
 	return (await renew(db, job)) ? 'limit' : 'lost';
 }

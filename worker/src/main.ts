@@ -1,5 +1,6 @@
 /** The worker's process: it writes notes and answers questions. With PORT set (the image sets it) it answers /healthz and /readyz. */
 import { createServer } from 'node:http';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createDb } from '../../app/src/lib/server/db/index.ts';
 import { createLoops } from './loops.ts';
 import { ensureProgram } from './program.ts';
@@ -24,7 +25,7 @@ const loops = createLoops({
 	notes: (beat) => work({ db, settings, signal, beat }),
 	questions: (beat) => answerQuestions({ db, settings, signal, beat })
 });
-/** Installing has its own time limits, and may take long on a slow network. */
+/** Or waiting for the database. Installing has its own time limits, and may take long. */
 let installing = false;
 // /healthz: both loops are alive (the database may be down).
 // /readyz: Claude Code is installed and the database answers too.
@@ -54,6 +55,15 @@ try {
 			source: settings.pluginDir,
 			signal
 		});
+	}
+	// the web app brings the database up to date: a job taken before that would be a try for nothing
+	installing = true;
+	for (let told = false; !signal.aborted;) {
+		const problem = await db.execute('SELECT kind FROM note_runs LIMIT 1').then(() => '', reason);
+		if (!problem) break;
+		if (!told) console.log(`[worker] waiting for the database (${problem})`);
+		told = true;
+		await sleep(2000, undefined, { signal }).catch(() => {});
 	}
 	const running = loops.run(signal);
 	installing = false;

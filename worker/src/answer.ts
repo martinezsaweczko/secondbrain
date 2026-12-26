@@ -5,7 +5,6 @@
  * The app gets paragraphs, lists and **bold**, with `[1]` where a source belongs, and nothing else.
  */
 import path from 'node:path';
-import { parseNote } from '../../app/src/lib/server/notes/note.ts';
 import type { Source } from '../../app/src/lib/server/db/schema.ts';
 import { fold } from './settings.ts';
 
@@ -45,6 +44,8 @@ export function answerIn(message: string) {
 
 /** Stand for a citation until all else is removed: characters of private use, which have no meaning. */
 const MARK = /\uE000(\d+)\uE001/g;
+
+const LINK_TO = /\[([^[\]\n]+)\](?:\([^)\n]*\)|\[[^\]\n]*\])/g;
 
 function again(text: string, pattern: RegExp, by: string): string {
 	for (let before = ''; before !== text;) {
@@ -91,6 +92,7 @@ export function format(markdown: string, find: Find) {
 	const cited: string[] = [];
 	let text = markdown
 		.replace(/\r\n?|[\u2028\u2029]/g, '\n')
+		.replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n')
 		// eslint-disable-next-line no-control-regex
 		.replace(/[\0-\x08\x0b-\x1f\x7f\uE000\uE001]/g, '')
 		// first of all, so that nothing below is hidden behind a backslash
@@ -105,18 +107,23 @@ export function format(markdown: string, find: Find) {
 		.replace(/<((?:https?:\/\/|mailto:)[^\s<>]+|[^\s<>@/]+@[^\s<>/]+)>/gi, '$1')
 		.replace(/!\[[^\]\n]*\](?:\([^)\n]*\)|\[[^\]\n]*\])/g, '')
 		.replace(/^\s*\[[^\]\n]+\]:.*$/gm, '')
-		.replace(/\[([^[\]\n]+)\](?:\([^)\n]*\)|\[[^\]\n]*\])/g, '$1')
+		.replace(LINK_TO, '$1')
 		.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
-	text = again(text, /<\/?[a-z][^<>]*>/gi, '');
-	text = again(text, /\[\s*\^[^[\]\n]*\]|\[\s*\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*\]/g, '');
-	text = again(text, /\[((?:\s|\d|,|\uE000|\uE001)*)\]/g, '$1');
+	// what `line` removes may have kept a forged number, a tag or a link apart: until none is left
+	for (let before = '', round = 0; before !== text && round < 10; round++) {
+		before = text;
+		text = again(text, /<\/?[a-z][^<>]*>/gi, '');
+		text = again(text, /\[\s*\^[^[\]\n]*\]|\[\s*\d{1,2}(?:\s*[,–-]\s*\d{1,2})*\s*\]/g, '');
+		text = again(text, /\[((?:\s|\d|,|\uE000|\uE001)*)\]/g, '$1')
+			.replace(LINK_TO, '$1')
+			.split('\n')
+			.map(line)
+			.filter((text) => text !== null)
+			.join('\n');
+	}
 
 	const sources: string[] = [];
 	text = text
-		.split('\n')
-		.map(line)
-		.filter((text) => text !== null)
-		.join('\n')
 		.replace(MARK, (_, index: string) => {
 			const note = cited[Number(index)];
 			if (!sources.includes(note)) sources.push(note);
@@ -158,6 +165,30 @@ export function notFound(markdown: string): string {
 	if (text.length <= MAX_NOT_FOUND) return text;
 	return `${text.slice(0, MAX_NOT_FOUND).replace(/\s+\S*$/, '')}…`;
 }
+
+/** Of a note, for its title and excerpt. A note can be a megabyte of anything. */
+const MAX_LOOKED_AT = 200_000;
+const MAX_LINE = 1000;
+
+/**
+ * The start of a note in lines of a bearable length: the patterns below take the square of it, and
+ * while they run the whole worker stands still.
+ */
+const readable = (content: string) =>
+	content
+		.slice(0, MAX_LOOKED_AT)
+		.split(/\r?\n/)
+		.flatMap((line) => {
+			const parts: string[] = [];
+			while (line.length > MAX_LINE) {
+				const space = line.lastIndexOf(' ', MAX_LINE);
+				const at = space > MAX_LINE / 2 ? space : MAX_LINE;
+				parts.push(line.slice(0, at));
+				line = line.slice(at);
+			}
+			return [...parts, line];
+		})
+		.join('\n');
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const LINK = /!?\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g;
@@ -202,7 +233,8 @@ function* pieces(text: string): Generator<string> {
  * The words of the note that are closest to what the answer says with it: those that share the most
  * words with the first claim that shares any, where a word that is all over the note counts little.
  */
-export function excerptOf(content: string, claims: string[]): string {
+export function excerptOf(note: string, claims: string[]): string {
+	const content = readable(note);
 	const properties = FRONTMATTER.exec(content);
 	const texts = content
 		.slice(properties?.[0].length ?? 0)
@@ -245,11 +277,14 @@ const realDate = (text: string | undefined) => {
 	return day && !Number.isNaN(time) && new Date(time).toISOString().startsWith(day) ? day : null;
 };
 
-export function sourceOf(note: string, content: string, answer: string, number: number): Source {
+export function sourceOf(note: string, whole: string, answer: string, number: number): Source {
+	const content = readable(whole);
+	const properties = FRONTMATTER.exec(content);
+	const heading = /^#[ \t]+(\S.*)$/m.exec(content.slice(properties?.[0].length ?? 0))?.[1] ?? '';
 	const file = path.basename(note);
 	const folder = path.dirname(note);
-	const written = /^date\s*:\s*["'[]*([\d-]+)/m.exec(FRONTMATTER.exec(content)?.[1] ?? '')?.[1];
-	const title = plain(parseNote(content, file).title) || file.replace(/\.md$/i, '');
+	const written = /^date\s*:\s*["'[]*([\d-]+)/m.exec(properties?.[1] ?? '')?.[1];
+	const title = [...plain(heading)].slice(0, 200).join('') || file.replace(/\.md$/i, '');
 	return {
 		folder: folder === '.' ? '' : folder,
 		file,

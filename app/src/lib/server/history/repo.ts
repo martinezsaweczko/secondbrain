@@ -4,16 +4,17 @@
  * that failed) or for a worker is not history, and nothing here ever deletes it. Obsidian is never
  * touched. As in recordings/repo.ts, every query filters by the person's id, admins included.
  */
-import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { cutoff, type Period } from '../../history.ts';
 import { UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
+import { retried } from '../db/sql.ts';
 import { noteJobs, recordings, users } from '../db/schema.ts';
 import type { Outcome } from '../recordings/repo.ts';
 
 export const PAGE = 30;
 const TITLE_CHARS = 160;
-const MAX_WORDS = 8;
+const MAX_WORDS = 5;
 /** Deleted in one transaction. The locks must be short: the workers use the same rows. */
 const BATCH = 200;
 
@@ -38,6 +39,8 @@ export interface Page {
 /** Of `recordings r LEFT JOIN note_jobs j`. */
 const settledRecording = sql`r.state = 'approved' AND r.purpose = 'note'
 	AND (j.state IS NULL OR j.state IN ('done', 'undone'))`;
+/** Not while a note may still be aside, waiting for a second try of an Undo that failed. */
+const removableRecording = sql`${settledRecording} AND j.error_code IS NULL`;
 const settledQuestion = sql`q.state IN ('done', 'failed')`;
 
 /** The words to look for. Each must be somewhere in the entry. */
@@ -47,19 +50,27 @@ export const wordsOf = (find: string) => [
 
 /** This collation sees no difference between é and e, nor between A and a. */
 const has = (column: SQL, word: string) =>
-	sql`CONVERT(${column} USING utf8mb4) COLLATE utf8mb4_0900_ai_ci
-		LIKE ${`%${word.replace(/[\\%_]/g, '\\$&')}%`}`;
+	sql`${column} COLLATE utf8mb4_0900_ai_ci LIKE ${`%${word.replace(/[\\%_]/g, '\\$&')}%`}`;
 
-const every = (words: string[], columns: SQL[]) =>
-	words.map(
-		(word) =>
-			sql`AND (${sql.join(
-				columns.map((column) => has(column, word)),
-				sql` OR `
-			)})`
+const inSources = (word: string) => sql`EXISTS (
+	SELECT 1 FROM JSON_TABLE(q.sources, '$[*]' COLUMNS (
+		title TEXT CHARACTER SET utf8mb4 PATH '$.title',
+		excerpt TEXT CHARACTER SET utf8mb4 PATH '$.excerpt')) s
+	WHERE ${has(sql`s.title`, word)} OR ${has(sql`s.excerpt`, word)})`;
+const inTitles = (word: string) => sql`EXISTS (
+	SELECT 1 FROM notes n WHERE n.recording_id = r.id AND ${has(sql`n.title`, word)})`;
+
+/** Each word somewhere: in one of the columns, or where `more` looks. */
+const every = (words: string[], columns: SQL[], more: (word: string) => SQL) =>
+	sql.join(
+		words.map((word) => {
+			const places = [...columns.map((column) => has(column, word)), more(word)];
+			return sql`AND (${sql.join(places, sql` OR `)})`;
+		}),
+		sql` `
 	);
 
-const CURSOR = /^(\d{1,15})_([0-9a-f-]{36})$/;
+const CURSOR = /^(\d{1,13})_([0-9a-f-]{36})$/;
 
 /** Newest first. `after` is the `next` of the page before. */
 export async function list(
@@ -72,8 +83,6 @@ export async function list(
 	const at = from && new Date(Number(from[1]));
 	const since = (column: SQL, id: SQL) =>
 		at ? sql`AND (${column} < ${at} OR (${column} = ${at} AND ${id} < ${from[2]}))` : sql``;
-	const titles = sql`(SELECT GROUP_CONCAT(n.title SEPARATOR '\n') FROM notes n
-		WHERE n.recording_id = r.id)`;
 	const [rows] = (await db.execute(sql`
 		(SELECT q.id, 'question' kind, q.asked_at at, LEFT(q.text, ${TITLE_CHARS}) title,
 			COALESCE(JSON_LENGTH(q.sources), 0) notes,
@@ -81,15 +90,7 @@ export async function list(
 		FROM questions q
 		WHERE q.user_id = ${userId} AND ${settledQuestion}
 			${since(sql`q.asked_at`, sql`q.id`)}
-			${sql.join(
-				every(words, [
-					sql`q.text`,
-					sql`q.answer`,
-					sql`JSON_EXTRACT(q.sources, '$[*].title')`,
-					sql`JSON_EXTRACT(q.sources, '$[*].excerpt')`
-				]),
-				sql` `
-			)}
+			${every(words, [sql`q.text`, sql`q.answer`], inSources)}
 		ORDER BY q.asked_at DESC, q.id DESC LIMIT ${size + 1})
 		UNION ALL
 		(SELECT r.id, 'recording', r.recorded_at,
@@ -101,7 +102,7 @@ export async function list(
 		FROM recordings r LEFT JOIN note_jobs j ON j.recording_id = r.id
 		WHERE r.user_id = ${userId} AND ${settledRecording}
 			${since(sql`r.recorded_at`, sql`r.id`)}
-			${sql.join(every(words, [sql`r.transcript`, titles]), sql` `)}
+			${every(words, [sql`r.transcript`], inTitles)}
 		ORDER BY r.recorded_at DESC, r.id DESC LIMIT ${size + 1})
 		ORDER BY at DESC, id DESC LIMIT ${size + 1}`)) as unknown as [
 		(Omit<Entry, 'at'> & { at: string })[]
@@ -116,10 +117,18 @@ export async function list(
 	return { entries, next: rows.length > size && last ? `${+last.at}_${last.id}` : null };
 }
 
-/** An entry's age counts from when it was finished, so that nothing goes soon after a late review. */
+/**
+ * An entry's age counts from when it was finished: a late review, late notes or an Undo start it
+ * anew. A text that never became notes is the only copy there is. It goes when the person deletes
+ * it or everything, and never because of its age.
+ */
 const older = (column: SQL, before: Date | null) =>
 	before ? sql`AND ${column} < ${before}` : sql``;
 const answered = sql`COALESCE(q.answered_at, q.updated_at)`;
+const olderRecording = (before: Date | null) =>
+	before
+		? sql`AND j.state IS NOT NULL ${older(sql`GREATEST(r.approved_at, j.updated_at)`, before)}`
+		: sql``;
 
 /** How many entries `removeAll` with the same `before` would delete. */
 export async function count(db: Db, userId: number, before: Date | null = null): Promise<number> {
@@ -127,7 +136,7 @@ export async function count(db: Db, userId: number, before: Date | null = null):
 		SELECT (SELECT COUNT(*) FROM questions q
 				WHERE q.user_id = ${userId} AND ${settledQuestion} ${older(answered, before)})
 			+ (SELECT COUNT(*) FROM recordings r LEFT JOIN note_jobs j ON j.recording_id = r.id
-				WHERE r.user_id = ${userId} AND ${settledRecording} ${older(sql`r.approved_at`, before)})
+				WHERE r.user_id = ${userId} AND ${removableRecording} ${olderRecording(before)})
 			n`)) as unknown as [{ n: number }[]];
 	return Number(row.n);
 }
@@ -149,7 +158,7 @@ async function forget(tx: Tx, ids: string[]) {
 const lockSettled = async (tx: Tx, userId: number, more: SQL) => {
 	const [rows] = (await tx.execute(sql`
 		SELECT r.id FROM recordings r LEFT JOIN note_jobs j ON j.recording_id = r.id
-		WHERE r.user_id = ${userId} AND ${settledRecording} ${more}
+		WHERE r.user_id = ${userId} AND ${removableRecording} ${more}
 		LIMIT ${BATCH} FOR UPDATE`)) as unknown as [{ id: string }[]];
 	return rows.map((row) => row.id);
 };
@@ -157,20 +166,22 @@ const lockSettled = async (tx: Tx, userId: number, more: SQL) => {
 /** Deletes one recording of the history. One that is not settled stays: 'state'. */
 export async function removeRecording(db: Db, userId: number, id: string): Promise<Outcome> {
 	if (!UUID.test(id)) return 'missing';
-	return db.transaction(async (tx) => {
-		const ids = await lockSettled(tx, userId, sql`AND r.id = ${id}`);
-		if (ids.length) {
-			await forget(tx, ids);
-			return 'ok';
-		}
-		const [row] = await tx
-			.select({ state: recordings.state })
-			.from(recordings)
-			.where(and(eq(recordings.userId, userId), eq(recordings.id, id)));
-		if (!row) return 'missing';
-		// pressed twice
-		return row.state === 'discarded' ? 'ok' : 'state';
-	});
+	return retried(() =>
+		db.transaction(async (tx) => {
+			const ids = await lockSettled(tx, userId, sql`AND r.id = ${id}`);
+			if (ids.length) {
+				await forget(tx, ids);
+				return 'ok';
+			}
+			const [row] = await tx
+				.select({ state: recordings.state })
+				.from(recordings)
+				.where(and(eq(recordings.userId, userId), eq(recordings.id, id)));
+			if (!row) return 'missing';
+			// pressed twice
+			return row.state === 'discarded' ? 'ok' : 'state';
+		})
+	);
 }
 
 /** Deletes the history, or what of it is older than `before`. Returns how many entries went. */
@@ -181,21 +192,25 @@ export async function removeAll(
 ): Promise<number> {
 	let removed = 0;
 	for (let more = true; more;) {
-		const [result] = (await db.execute(sql`
+		const [result] = (await retried(() =>
+			db.execute(sql`
 			DELETE q FROM questions q JOIN (
 				SELECT q.id FROM questions q
 				WHERE q.user_id = ${userId} AND ${settledQuestion} ${older(answered, before)}
 				LIMIT ${BATCH}) some ON some.id = q.id
-			WHERE ${settledQuestion}`)) as unknown as [{ affectedRows: number }];
+			WHERE ${settledQuestion}`)
+		)) as unknown as [{ affectedRows: number }];
 		removed += result.affectedRows;
 		more = result.affectedRows > 0;
 	}
 	for (let more = true; more;) {
-		const gone = await db.transaction(async (tx) => {
-			const ids = await lockSettled(tx, userId, older(sql`r.approved_at`, before));
-			if (ids.length) await forget(tx, ids);
-			return ids.length;
-		});
+		const gone = await retried(() =>
+			db.transaction(async (tx) => {
+				const ids = await lockSettled(tx, userId, olderRecording(before));
+				if (ids.length) await forget(tx, ids);
+				return ids.length;
+			})
+		);
 		removed += gone;
 		more = gone > 0;
 	}
@@ -214,13 +229,28 @@ export async function keepFor(db: Db, userId: number, months: Period, before?: D
 	return removeAll(db, userId, before && before < limit ? before : limit);
 }
 
-/** Deletes what is too old, of everybody. */
+/**
+ * Deletes what is too old, of everybody. Also spoken questions that never became text: they are in
+ * no history, and hold audio.
+ */
 export async function expire(db: Db, now = new Date()): Promise<number> {
 	let removed = 0;
 	const people = await db.select({ id: users.id, months: users.historyMonths }).from(users);
 	for (const { id, months } of people) {
 		const before = cutoff(months as Period, now);
-		if (before) removed += await removeAll(db, id, before);
+		if (!before) continue;
+		removed += await removeAll(db, id, before);
+		await db
+			.update(recordings)
+			.set({ state: 'discarded', updatedAt: new Date() })
+			.where(
+				and(
+					eq(recordings.userId, id),
+					eq(recordings.purpose, 'question'),
+					eq(recordings.state, 'failed'),
+					lt(recordings.updatedAt, before)
+				)
+			);
 	}
 	return removed;
 }

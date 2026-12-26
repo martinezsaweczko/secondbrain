@@ -147,7 +147,13 @@ describe('the list', () => {
 		expect(seen).toHaveLength(7);
 		expect(new Set(seen).size).toBe(7);
 		expect(after).toBeNull();
-		expect(await ids({ after: "x' OR 1=1" })).toHaveLength(7);
+		for (const after of [
+			"x' OR 1=1",
+			`999999999999999_${randomUUID()}`,
+			`9999999999999_${randomUUID()}`
+		]) {
+			expect(await ids({ after })).toHaveLength(7);
+		}
 	});
 
 	it('is searched without accents and capitals, in all the texts, by every word', async () => {
@@ -161,7 +167,13 @@ describe('the list', () => {
 		expect(await ids({ find: 'pilar cebolla' })).toEqual([saved]);
 		expect(await ids({ find: 'pilar roble' })).toEqual([]);
 		// neither the names of the fields nor wildcards
-		for (const find of ['excerpt', '%', '_', '\\', "'"]) expect(await ids({ find })).toEqual([]);
+		for (const find of ['excerpt', '%', '_', '\\', "'", '"', '[{']) {
+			expect(await ids({ find })).toEqual([]);
+		}
+		const quoted = await question({
+			sources: JSON.stringify([{ title: 'x', excerpt: 'dijo "sí" en C:\\casa' }])
+		});
+		expect(await ids({ find: '"si" C:\\casa' })).toEqual([quoted]);
 		expect(await ids({ find: 'roble' }, bea)).toEqual([]);
 	});
 });
@@ -214,6 +226,31 @@ describe('deleting', () => {
 });
 
 describe('the period', () => {
+	it('never deletes a text that has no notes, nor one that was settled only now', async () => {
+		const bare = await recording({}, 1000, null);
+		const late = await recording({}, 1000, { state: 'done', updatedAt: new Date() });
+		const undone = await recording({}, 1000, { state: 'undone', updatedAt: new Date() });
+		const stuck = await recording({}, 1000, { state: 'done', errorCode: 'undo' });
+		expect(await repo.count(t.db, ana, cutoff(1))).toBe(0);
+		expect(await repo.expire(t.db)).toBe(0);
+		expect(await repo.keepFor(t.db, ana, 1)).toBe(0);
+		expect((await ids()).sort()).toEqual([bare, late, undone, stuck].sort());
+		// by hand they go, except the one whose Undo is half done
+		expect(await repo.count(t.db, ana)).toBe(3);
+		expect(await repo.removeRecording(t.db, ana, stuck)).toBe('state');
+		expect(await repo.removeAll(t.db, ana)).toBe(3);
+		expect(await ids()).toEqual([stuck]);
+	});
+
+	it('also ends for spoken questions that never became text', async () => {
+		const spoken = { purpose: 'question', state: 'failed', approvedAt: null } as const;
+		const old = await recording(spoken, 200, null);
+		const recent = await recording(spoken, 100, null);
+		await repo.expire(t.db);
+		expect((await left(old)).state).toBe('discarded');
+		expect((await left(recent)).state).toBe('failed');
+	});
+
 	it('is six months unless changed, and counts from when an entry was finished', async () => {
 		await question({}, 200);
 		await recording({}, 200);
