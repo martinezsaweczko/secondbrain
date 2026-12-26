@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
 import { questions, type Source } from '../db/schema.ts';
-import { affected, fromNow, now } from '../db/sql.ts';
+import { affected, fromNow, now, retried } from '../db/sql.ts';
 import type { DailyLimit } from '../notes/queue.ts';
 
 /** Someone is waiting: try once more, soon, and then say so. */
@@ -136,15 +136,16 @@ export async function startRun(
 ): Promise<number | 'limit' | 'lost'> {
 	const recent = sql`FROM (SELECT cost_usd FROM note_runs
 		WHERE kind = 'ask' AND created_at > TIMESTAMPADD(HOUR, -24, UTC_TIMESTAMP(3))) recent`;
-	const result = (await db.execute(sql`
+	// the notes and the questions start runs at the same time
+	const result = (await retried(() =>
+		db.execute(sql`
 		INSERT INTO note_runs (kind, question_id, model, outcome, duration_ms, created_at)
 		SELECT 'ask', q.id, ${model}, 'started', 0, ${now} FROM questions q
 		WHERE ${held(job)}
 		  AND (SELECT COUNT(*) ${recent}) < ${limit.runs}
 		  AND (SELECT COALESCE(SUM(COALESCE(cost_usd, ${limit.runCostUsd})), 0) ${recent})
-		      + ${limit.runCostUsd} <= ${limit.costUsd}`)) as unknown as [
-		{ affectedRows: number; insertId: number }
-	];
+		      + ${limit.runCostUsd} <= ${limit.costUsd}`)
+	)) as unknown as [{ affectedRows: number; insertId: number }];
 	if (affected(result) > 0) return result[0].insertId;
 	return (await renew(db, job)) ? 'limit' : 'lost';
 }

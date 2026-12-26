@@ -1,5 +1,8 @@
 /** The path of a question, spoken or typed, to its answer, against a real MySQL. */
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { noteRuns, questions, recordings, users } from '../db/schema.ts';
@@ -114,6 +117,23 @@ describe('the queue', () => {
 		expect((await claim()).attempts).toBe(1);
 	});
 
+	it('starts runs beside the notes without either giving up', async () => {
+		const limit = { runs: 1000, costUsd: 1000, runCostUsd: 0.1 };
+		await asked();
+		const mine = await claim();
+		const id = await recorded({ purpose: 'note', state: 'approved', transcript: 'x' });
+		await t.db.execute(sql`INSERT INTO note_jobs (recording_id, requested_at, updated_at)
+			VALUES (${id}, NOW(), NOW())`);
+		const note = (await noteQueue.claim(t.db, OWNER))!;
+		for (let i = 0; i < 15; i++) {
+			const runs = await Promise.all([
+				queue.startRun(t.db, mine, 'm', limit),
+				noteQueue.startRun(t.db, note, 'm', limit)
+			]);
+			expect(runs).toEqual([expect.any(Number), expect.any(Number)]);
+		}
+	});
+
 	it('writes nothing for a question that was deleted meanwhile', async () => {
 		const id = await asked();
 		const job = await claim();
@@ -156,6 +176,33 @@ describe('a spoken question', () => {
 		});
 		const [left] = await t.db.select().from(recordings).where(eq(recordings.id, id));
 		expect(left).toMatchObject({ state: 'discarded', transcript: null, transcribeMs: 900 });
+	});
+
+	it('that is too long for one is kept whole, as a recording to review', async () => {
+		const id = await recorded();
+		const text = 'palabra '.repeat(1000).trim();
+		expect(await hearing.complete(t.db, (await hearing.claim(t.db))!, heard(text))).toBe(true);
+		expect(await repo.get(t.db, ana, id)).toBeNull();
+		expect(await list(t.db, ana)).toMatchObject([{ id, state: 'review' }]);
+		const [kept] = await t.db.select().from(recordings).where(eq(recordings.id, id));
+		expect(kept).toMatchObject({ transcript: text, purpose: 'note' });
+		expect(await t.db.select().from(questions)).toEqual([]);
+	});
+
+	it('left for review by an older transcriber is asked after all', async () => {
+		const id = await recorded({ state: 'review', transcript: ' ¿Qué suelo? ', audioFile: null });
+		const silent = await recorded({ state: 'review', transcript: '', audioFile: null });
+		const note = await recorded({
+			purpose: 'note',
+			state: 'review',
+			transcript: 'x',
+			audioFile: null
+		});
+		const dir = mkdtempSync(path.join(tmpdir(), 'questions-'));
+		await hearing.cleanUp(t.db, dir);
+		rmSync(dir, { recursive: true });
+		expect((await row(id)).text).toBe('¿Qué suelo?');
+		expect((await list(t.db, ana)).map((r) => r.id).sort()).toEqual([silent, note].sort());
 	});
 
 	it('without words fails, and says so', async () => {

@@ -68,9 +68,10 @@ export async function answer(settings: Settings, request: Question, run: Run): P
 			task: 'Answer this question from the notes.',
 			onText: (text, { opened }) => {
 				if (Date.now() - last < PROGRESS_MS) return;
+				last = Date.now();
 				const now = clean(growing(text, finder(opened, copy)));
 				if (!now || now === shown) return;
-				[shown, last] = [now, Date.now()];
+				shown = now;
 				request.progress(now);
 			}
 		},
