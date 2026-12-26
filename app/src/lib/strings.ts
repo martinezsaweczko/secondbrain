@@ -241,7 +241,10 @@ export const strings = {
 		queued: 'Waiting to start…',
 		retrying: 'The first try didn’t work. Trying once more…',
 		reading: 'Reading your notes…',
-		soFar: (seconds: number) => `${seconds} s so far`,
+		readingAgain: 'Reading your notes again…',
+		soFar: (seconds: number) => `${seconds} s so far. Usually less than 20.`,
+		soFarSlow: (seconds: number) => `${seconds} s so far`,
+		slow: 'This one is taking longer than usual. It can take up to 4 minutes. Keep the app open for the answer.',
 		writing: 'Still writing…',
 		stay: 'Keep the app open for the answer.',
 		vault:

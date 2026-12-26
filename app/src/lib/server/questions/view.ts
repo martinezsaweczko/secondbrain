@@ -41,6 +41,7 @@ const fromRecording = (row: RecordingRow) => ({
 	errorCode: row.errorCode,
 	/** Seconds in this state, so that the page need not trust the phone's clock. */
 	busyFor: since((row.state === 'transcribing' && row.startedAt) || row.updatedAt),
+	retried: false,
 	unanswered: row.state === 'uploaded' && quietFor(row) > UNHEARD_MS,
 	answer: '',
 	found: null,
@@ -57,6 +58,8 @@ const fromQuestion = (row: QuestionRow, vaultName: string | null) => ({
 	hasAudio: false,
 	errorCode: row.errorCode,
 	busyFor: since((row.state === 'answering' && row.startedAt) || row.updatedAt),
+	/** The first try failed, and this is the second. Its clock starts anew. */
+	retried: row.state === 'answering' && row.attempts > 1,
 	/** Nobody took it, or who took it is gone and nobody took over. */
 	unanswered:
 		(row.state === 'queued' || row.state === 'answering') && quietFor(row) > UNANSWERED_MS,

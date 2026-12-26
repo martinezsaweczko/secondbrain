@@ -73,6 +73,8 @@
 		return () => clearInterval(timer);
 	});
 	const seconds = $derived(q.busyFor + ticked);
+	/** Most answers are there in 5 to 16 seconds; two tries that run out of time take 4 minutes. */
+	const slow = $derived(q.state === 'answering' && (q.retried || seconds >= 20));
 
 	/** Words for why it is not moving, if there is something to say. */
 	const waiting = $derived.by(() => {
@@ -83,7 +85,8 @@
 		}
 		if (q.state === 'queued' && q.errorCode === 'vault') return t.vault;
 		if (q.state === 'queued' && q.errorCode === 'daily') return t.daily;
-		return q.unanswered ? t.unanswered : '';
+		if (q.unanswered) return t.unanswered;
+		return slow && stage === 'searching' ? t.slow : '';
 	});
 	const doing = $derived(
 		q.state === 'transcribing'
@@ -91,7 +94,9 @@
 			: q.state === 'uploaded'
 				? t.hearingQueued
 				: q.state === 'answering'
-					? t.reading
+					? q.retried
+						? t.readingAgain
+						: t.reading
 					: q.errorCode && !waiting
 						? t.retrying
 						: t.queued
@@ -124,6 +129,14 @@
 			(!q.hasAudio || ['no-speech', 'too-long', 'rejected', 'missing'].includes(q.errorCode ?? ''))
 	);
 
+	const moving = $derived(['hearing', 'searching', 'answering'].includes(stage));
+	let heading = $state<HTMLElement>();
+	let bar = $state<HTMLElement>();
+	// the buttons go when it ends: who was on one goes to the question, not to nowhere
+	$effect.pre(() => {
+		if (!moving && bar?.contains(document.activeElement)) heading?.focus({ preventScroll: true });
+	});
+
 	/*
 	 * What a screen reader is told: each step, then each paragraph of the answer once it is whole.
 	 * The answer itself is not a live region: it would be read from the start at every change.
@@ -133,7 +146,7 @@
 	let before: Stage | null = null;
 	$effect(() => {
 		// read here every time, so that a later change is noticed
-		const step = waiting || doing;
+		const step = waiting ? `${doing} ${waiting}` : doing;
 		if (stage === 'answering' || stage === 'answer') {
 			const parts = spoken(parseAnswer(q.answer, q.sources.length, stage === 'answering'));
 			const upTo = stage === 'answer' ? parts.length : parts.length - 1;
@@ -187,6 +200,7 @@
 	<!-- one element from the first step to the answer, so that it keeps the focus -->
 	<svelte:element
 		this={level}
+		bind:this={heading}
 		class={q.text === null ? 't1' : ['q', q.text.length > 120 && 'long']}
 		lang={q.text === null ? undefined : languageOf(q.text)}
 		tabindex="-1"
@@ -215,7 +229,7 @@
 					{#if q.state === 'transcribing'}
 						<p class="soft small tabular-nums">{t.transcribingFor(seconds)}</p>
 					{:else if q.state === 'answering'}
-						<p class="soft small tabular-nums">{t.soFar(seconds)}</p>
+						<p class="soft small tabular-nums">{(slow ? t.soFarSlow : t.soFar)(seconds)}</p>
 					{/if}
 				</div>
 			</li>
@@ -229,7 +243,6 @@
 		<p class="mt-1.5">{waiting || t.stay}</p>
 		<div class="mt-4">{@render trouble()}</div>
 	</div>
-	<div class="bar tight">{@render cancelling()}</div>
 {:else if stage === 'answering'}
 	<div class="main">
 		<Answer answer={q.answer} sources={[]} growing level={sub} />
@@ -238,7 +251,6 @@
 		</p>
 		<div class="mt-4">{@render trouble()}</div>
 	</div>
-	<div class="bar tight">{@render cancelling()}</div>
 {:else if stage === 'answer'}
 	<div class="main"><Answer answer={q.answer} sources={q.sources} level={sub} /></div>
 	<div class="bar tight">
@@ -290,6 +302,11 @@
 			{@render trouble()}
 		</div>
 	</div>
+{/if}
+
+<!-- the same buttons from the first step on, also when a try fails: they keep the focus -->
+{#if moving}
+	<div class="bar tight" bind:this={bar}>{@render cancelling()}</div>
 {/if}
 
 {#if confirming}

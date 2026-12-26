@@ -256,6 +256,17 @@ describe('one question', () => {
 		expect(await waiting({ state: 'failed', updatedAt: ago(60) })).toBe(false);
 	});
 
+	it('goes back to waiting when a try fails, and says that the next is the second', async () => {
+		const id = await asked(ana, { state: 'answering', attempts: 1, answer: 'Roble [1]' });
+		expect(await seen(ana, id)).toMatchObject({ answer: 'Roble [1]', sources: [], retried: false });
+		await t.db
+			.update(questions)
+			.set({ state: 'queued', answer: null, errorCode: 'claude', leaseUntil: new Date() });
+		expect(await seen(ana, id)).toMatchObject({ state: 'queued', answer: '', retried: false });
+		await t.db.update(questions).set({ state: 'answering', attempts: 2, errorCode: null });
+		expect(await seen(ana, id)).toMatchObject({ state: 'answering', answer: '', retried: true });
+	});
+
 	it('tries a failed one again, whether it was heard or not', async () => {
 		const [id, spoken] = [
 			await asked(ana, { state: 'failed', errorCode: 'claude' }),
