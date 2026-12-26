@@ -27,6 +27,7 @@ const row = (over: Partial<UserRow> = {}): UserRow => ({
 	approvedBy: null,
 	blockedAt: null,
 	lastLoginAt: null,
+	historyMonths: 6,
 	...over
 });
 

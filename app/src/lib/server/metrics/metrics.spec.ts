@@ -82,7 +82,8 @@ describe('from the database', () => {
 		await t.db.insert(noteRuns).values([
 			{ ...run, outcome: 'ok', costUsd: '0.03', createdAt: ago(1) },
 			{ ...run, outcome: 'timeout', costUsd: null, createdAt: ago(1) },
-			{ ...run, outcome: 'ok', costUsd: '4', createdAt: ago(25) }
+			{ ...run, outcome: 'ok', costUsd: '4', createdAt: ago(25) },
+			{ ...run, kind: 'ask', outcome: 'ok', costUsd: '0.5', createdAt: ago(1) }
 		]);
 
 		const text = await databaseMetrics(t.db);
@@ -101,7 +102,9 @@ describe('from the database', () => {
 			'claude_runs_24h{outcome="timeout"} 1',
 			'claude_cost_usd_24h 0.03',
 			'claude_tokens_24h{kind="input"} 200',
-			'last_claude_run_seconds 30.5'
+			'last_claude_run_seconds 30.5',
+			'ask_runs_24h 1',
+			'ask_cost_usd_24h 0.5'
 		]) {
 			expect(text).toContain(`\nsecondbrain_${line}\n`);
 		}

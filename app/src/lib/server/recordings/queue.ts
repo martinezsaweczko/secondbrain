@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { fitTranscript } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
-import { recordings } from '../db/schema.ts';
+import { questions, recordings, type Purpose } from '../db/schema.ts';
 import { affected, fromNow, now } from '../db/sql.ts';
 import { removeAudio, sweepOrphans, sweepParts } from './files.ts';
 
@@ -26,6 +26,7 @@ export interface Job {
 	audioFile: string;
 	seconds: number;
 	attempts: number;
+	purpose: Purpose;
 }
 
 /** Only the holder of a live lease may write. */
@@ -39,7 +40,8 @@ const held = (job: Job) =>
 
 /**
  * Takes the next job, people taking turns: whoever was served longest ago goes first, and each
- * person's recordings go oldest first. So one long backlog holds nobody else up.
+ * person's recordings go oldest first. So one long backlog holds nobody else up. Questions go
+ * before all of them: someone is looking at the screen.
  */
 export async function claim(db: Db, leaseSeconds = LEASE_SECONDS): Promise<Job | null> {
 	const token = randomUUID();
@@ -48,10 +50,10 @@ export async function claim(db: Db, leaseSeconds = LEASE_SECONDS): Promise<Job |
 		AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(3))`;
 	for (;;) {
 		const [found] = (await db.execute(sql`
-			SELECT r.id FROM (SELECT id, user_id, created_at FROM recordings WHERE ${eligible}) r
+			SELECT r.id FROM (SELECT id, user_id, created_at, purpose FROM recordings WHERE ${eligible}) r
 			LEFT JOIN (SELECT user_id, MAX(started_at) AS served FROM recordings GROUP BY user_id) s
 				ON s.user_id = r.user_id
-			ORDER BY s.served, r.created_at
+			ORDER BY r.purpose = 'question' DESC, s.served, r.created_at
 			LIMIT 1`)) as unknown as [{ id: string }[]];
 		if (!found[0]) return null;
 		const result = await db.execute(sql`
@@ -68,7 +70,8 @@ export async function claim(db: Db, leaseSeconds = LEASE_SECONDS): Promise<Job |
 			id: recordings.id,
 			audioFile: recordings.audioFile,
 			seconds: recordings.seconds,
-			attempts: recordings.attempts
+			attempts: recordings.attempts,
+			purpose: recordings.purpose
 		})
 		.from(recordings)
 		.where(eq(recordings.token, token));
@@ -89,6 +92,43 @@ export async function renew(db: Db, job: Job, leaseSeconds = LEASE_SECONDS): Pro
 	return affected(result) > 0;
 }
 
+/** A question longer than this is cut. It was meant as a note. */
+export const MAX_QUESTION = 4000;
+
+/** The spoken question is text now: it leaves the recordings and waits for the worker. */
+async function completeQuestion(
+	db: Db,
+	job: Job,
+	text: string,
+	took: { seconds: number; transcribeMs: number | null }
+): Promise<boolean> {
+	return db.transaction(async (tx) => {
+		const [mine] = await tx.select().from(recordings).where(held(job)).for('update');
+		if (!mine) return false;
+		// the audio goes with the next clean-up, which looks for what is discarded
+		await tx
+			.update(recordings)
+			.set({
+				...took,
+				state: 'discarded',
+				errorCode: null,
+				token: null,
+				leaseUntil: null,
+				updatedAt: now
+			})
+			.where(eq(recordings.id, job.id));
+		await tx.insert(questions).values({
+			id: mine.id,
+			userId: mine.userId,
+			text: [...text].slice(0, MAX_QUESTION).join(''),
+			timezone: mine.timezone,
+			askedAt: mine.recordedAt,
+			updatedAt: new Date()
+		});
+		return true;
+	});
+}
+
 export async function complete(
 	db: Db,
 	job: Job,
@@ -96,6 +136,14 @@ export async function complete(
 	tookMs: number | null = null
 ): Promise<boolean> {
 	const { text, cut } = fitTranscript(heard.text);
+	if (job.purpose === 'question') {
+		if (text.trim()) {
+			const seconds = heard.seconds || job.seconds;
+			return completeQuestion(db, job, text.trim(), { seconds, transcribeMs: tookMs });
+		}
+		await fail(db, job, 'no-speech', true);
+		return false;
+	}
 	const result = await db
 		.update(recordings)
 		.set({

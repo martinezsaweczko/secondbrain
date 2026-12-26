@@ -13,7 +13,9 @@ Required by the user: ask about anything already in the vault and get an answer,
 
 - Ask has read-only tools: it cannot write to the vault or browse the web.
 - Start with text search over the Markdown files. Search in both English and Spanish, because the question and the note may be in different languages. Add a semantic (embedding) index only if text search misses too much.
-- Ask is interactive, so it must not wait behind Save jobs or the queue's polling interval. The worker exposes an internal endpoint that `web` calls and streams from.
+- Ask is interactive, so it must not wait behind Save jobs. Questions have a queue of their own in MySQL (`questions`), which the worker looks at every half second in a loop beside the notes. The answer is written there as it grows, and the page reads it from there. This replaced the idea of an internal endpoint: no new network opening and no new key, and a question survives a restart.
+- A spoken question is a recording with `purpose` `question`. Once it is text it becomes a row in `questions` with the same id, and its audio is deleted. The transcriber takes questions before notes.
+- Questions have daily limits of their own, so that they cannot keep notes from being written.
 - The blocked-folders setting applies to Ask as well.
 
 ## History and notifications

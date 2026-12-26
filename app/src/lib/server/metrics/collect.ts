@@ -5,7 +5,7 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
-import { NOTE_JOB_STATES, NOTE_STATUSES, RECORDING_STATES } from '../db/schema.ts';
+import { NOTE_JOB_STATES, NOTE_STATUSES, QUESTION_STATES, RECORDING_STATES } from '../db/schema.ts';
 import { PROBLEMS, STATES, type SyncStatus } from '../sync/client.ts';
 
 type Labels = Record<string, string>;
@@ -44,18 +44,24 @@ export async function databaseMetrics(db: Db): Promise<string> {
 	// one after another: a scrape must not take the pool's connections from people
 	const recordings = await rows(sql`SELECT state k, COUNT(*) n FROM recordings GROUP BY state`);
 	const jobs = await rows(sql`SELECT state k, COUNT(*) n FROM note_jobs GROUP BY state`);
+	const questions = await rows(sql`SELECT state k, COUNT(*) n FROM questions GROUP BY state`);
 	const notes = await rows(sql`SELECT status k, COUNT(*) n FROM notes GROUP BY status`);
 	const [waiting] = await rows(sql`SELECT
 		(SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(created_at), UTC_TIMESTAMP(3)), 0)
 			FROM recordings WHERE state IN ('uploaded', 'transcribing')) transcribe,
 		(SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(requested_at), UTC_TIMESTAMP(3)), 0)
-			FROM note_jobs WHERE state IN ('queued', 'writing')) notes`);
+			FROM note_jobs WHERE state IN ('queued', 'writing')) notes,
+		(SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(asked_at), UTC_TIMESTAMP(3)), 0)
+			FROM questions WHERE state IN ('queued', 'answering')) ask`);
 	const failed = await rows(sql`
 		SELECT 'transcribe' step, COALESCE(error_code, 'unknown') reason, COUNT(*) n
 			FROM recordings WHERE state = 'failed' GROUP BY reason
 		UNION ALL
 		SELECT 'notes', COALESCE(error_code, 'unknown') reason, COUNT(*)
-			FROM note_jobs WHERE state = 'failed' GROUP BY reason`);
+			FROM note_jobs WHERE state = 'failed' GROUP BY reason
+		UNION ALL
+		SELECT 'ask', COALESCE(error_code, 'unknown') reason, COUNT(*)
+			FROM questions WHERE state = 'failed' GROUP BY reason`);
 	const [heard] = await rows(sql`
 		SELECT COUNT(*) n, COALESCE(SUM(seconds), 0) audio, COALESCE(SUM(transcribe_ms), 0) / 1000 took
 		FROM recordings WHERE transcribe_ms IS NOT NULL AND started_at > ${LAST_DAY}`);
@@ -63,24 +69,33 @@ export async function databaseMetrics(db: Db): Promise<string> {
 		SELECT seconds audio, transcribe_ms / 1000 took FROM recordings
 		WHERE transcribe_ms IS NOT NULL ORDER BY started_at DESC LIMIT 1`);
 	const runs = await rows(sql`
-		SELECT outcome k, COUNT(*) n FROM note_runs WHERE created_at > ${LAST_DAY} GROUP BY outcome`);
+		SELECT outcome k, COUNT(*) n FROM note_runs
+		WHERE kind = 'notes' AND created_at > ${LAST_DAY} GROUP BY outcome`);
 	const [claude] = await rows(sql`
 		SELECT COALESCE(SUM(cost_usd), 0) cost, COALESCE(SUM(input_tokens), 0) input,
 			COALESCE(SUM(output_tokens), 0) output, COALESCE(SUM(cache_read_tokens), 0) cache_read,
 			COALESCE(SUM(cache_write_tokens), 0) cache_write
-		FROM note_runs WHERE created_at > ${LAST_DAY}`);
+		FROM note_runs WHERE kind = 'notes' AND created_at > ${LAST_DAY}`);
+	const [asked] = await rows(sql`
+		SELECT COUNT(*) n, COALESCE(SUM(cost_usd), 0) cost
+		FROM note_runs WHERE kind = 'ask' AND created_at > ${LAST_DAY}`);
+	const [answered] = await rows(sql`
+		SELECT TIMESTAMPDIFF(MICROSECOND, asked_at, answered_at) / 1000000 took
+		FROM questions WHERE state = 'done' ORDER BY answered_at DESC LIMIT 1`);
 	const [lastRun] = await rows(sql`
-		SELECT duration_ms / 1000 took FROM note_runs WHERE outcome = 'ok' ORDER BY id DESC LIMIT 1`);
+		SELECT duration_ms / 1000 took FROM note_runs WHERE kind = 'notes' AND outcome = 'ok' ORDER BY id DESC LIMIT 1`);
 
 	return [
 		metric('recordings', 'Recordings by state.', byKey(recordings, 'state', RECORDING_STATES)),
 		metric('note_jobs', 'Texts on their way to notes, by state.', [
 			...byKey(jobs, 'state', NOTE_JOB_STATES)
 		]),
+		metric('questions', 'Questions by state.', byKey(questions, 'state', QUESTION_STATES)),
 		metric('notes', 'Notes by what became of them.', byKey(notes, 'status', NOTE_STATUSES)),
 		metric('oldest_waiting_seconds', 'Age of the oldest one that waits or is being worked on.', [
 			[waiting.transcribe, { step: 'transcribe' }],
-			[waiting.notes, { step: 'notes' }]
+			[waiting.notes, { step: 'notes' }],
+			[waiting.ask, { step: 'ask' }]
 		]),
 		metric(
 			'failed',
@@ -96,7 +111,7 @@ export async function databaseMetrics(db: Db): Promise<string> {
 		metric('last_transcription_seconds', 'How long Whisper took for the latest one.', [
 			[last?.took ?? null]
 		]),
-		metric('claude_runs_24h', 'Claude runs of the last 24 hours, by outcome.', [
+		metric('claude_runs_24h', 'Claude runs for notes, last 24 hours, by outcome.', [
 			...byKey(runs, 'outcome', ['ok'])
 		]),
 		metric('claude_cost_usd_24h', 'Their cost, as far as it is known.', [[claude.cost]]),
@@ -110,6 +125,11 @@ export async function databaseMetrics(db: Db): Promise<string> {
 		),
 		metric('last_claude_run_seconds', 'How long the latest successful run took.', [
 			[lastRun?.took ?? null]
+		]),
+		metric('ask_runs_24h', 'Claude runs for questions, last 24 hours.', [[asked.n]]),
+		metric('ask_cost_usd_24h', 'Their cost, as far as it is known.', [[asked.cost]]),
+		metric('last_answer_seconds', 'From the latest question to its answer.', [
+			[answered?.took ?? null]
 		])
 	].join('');
 }

@@ -12,6 +12,7 @@ import {
 	recordings,
 	users,
 	type NoteJobState,
+	type Purpose,
 	type RecordingRow
 } from '../db/schema.ts';
 import { newJob } from '../notes/repo.ts';
@@ -34,6 +35,8 @@ export interface Upload {
 	seconds: number;
 	levels: string;
 	recordedAt: Date;
+	purpose?: Purpose;
+	timezone?: string | null;
 	body: ReadableStream<Uint8Array>;
 }
 
@@ -109,6 +112,8 @@ export async function store(db: Db, dir: string, userId: number, upload: Upload)
 				audioFile: pending.file,
 				levels: upload.levels,
 				seconds: upload.seconds,
+				purpose: upload.purpose,
+				timezone: upload.timezone,
 				recordedAt: upload.recordedAt,
 				createdAt: now,
 				updatedAt: now
@@ -168,6 +173,8 @@ export async function list(db: Db, userId: number, owner = false) {
 		.where(
 			and(
 				eq(recordings.userId, userId),
+				// questions have a page of their own
+				eq(recordings.purpose, 'note'),
 				or(
 					inArray(recordings.state, ['uploaded', 'transcribing', 'review', 'failed']),
 					and(

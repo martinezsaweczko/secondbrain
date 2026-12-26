@@ -4,6 +4,7 @@
  * Times are DATETIME in UTC: the pool runs with `timezone: 'Z'` and the app always sets them.
  */
 import {
+	boolean,
 	char,
 	datetime,
 	decimal,
@@ -40,7 +41,9 @@ export const users = mysqlTable('users', {
 		onDelete: 'set null'
 	}),
 	blockedAt: datetime('blocked_at'),
-	lastLoginAt: datetime('last_login_at')
+	lastLoginAt: datetime('last_login_at'),
+	/** How long finished recordings and questions are kept. 0: forever. */
+	historyMonths: int('history_months').notNull().default(6)
 });
 
 export type UserRow = typeof users.$inferSelect;
@@ -76,6 +79,10 @@ export const RECORDING_STATES = [
 ] as const;
 export type RecordingState = (typeof RECORDING_STATES)[number];
 
+/** A spoken question becomes a row in `questions` once it is text, and is `discarded` here. */
+export const PURPOSES = ['note', 'question'] as const;
+export type Purpose = (typeof PURPOSES)[number];
+
 /** One recording and its place in the queue. The audio is a file; only its path is here. */
 export const recordings = mysqlTable(
 	'recordings',
@@ -87,6 +94,9 @@ export const recordings = mysqlTable(
 		/** Chosen by the phone: the same upload sent twice is one recording. */
 		clientId: char('client_id', { length: 36 }).notNull(),
 		state: mysqlEnum('state', RECORDING_STATES).notNull().default('uploaded'),
+		purpose: mysqlEnum('purpose', PURPOSES).notNull().default('note'),
+		/** Of the person, for a question: so that "yesterday" is their yesterday. */
+		timezone: varchar('timezone', { length: 64 }),
 		/** Relative to RECORDINGS_DIR; null once the file is gone. */
 		audioFile: varchar('audio_file', { length: 100 }),
 		/** One digit of loudness per tenth of a second, for the voice page. Goes with the audio. */
@@ -204,14 +214,73 @@ export const noteNames = mysqlTable('note_names', {
 	noteId: char('note_id', { length: 36 }).notNull()
 });
 
-/** What each run of Claude took, recorded before it starts. It holds no text. */
+export const QUESTION_STATES = ['queued', 'answering', 'done', 'failed'] as const;
+export type QuestionState = (typeof QUESTION_STATES)[number];
+
+/** A note the answer rests on, as it was then. `[1]` in the answer is the first of them. */
+export interface Source {
+	/** Relative to the vault; empty for its top. */
+	folder: string;
+	file: string;
+	title: string;
+	/** From the note itself, when it has one: YYYY-MM-DD. */
+	date: string | null;
+	/** A few words of it, as plain text. */
+	excerpt: string;
+}
+
+/** A question about the vault and its answer. A spoken one has the id of its recording. */
+export const questions = mysqlTable(
+	'questions',
+	{
+		id: char('id', { length: 36 }).primaryKey(),
+		userId: int('user_id')
+			.notNull()
+			.references(() => users.id, { onDelete: 'cascade' }),
+		text: text('text').notNull(),
+		state: mysqlEnum('state', QUESTION_STATES).notNull().default('queued'),
+		/** Grows while Claude writes it; whole once `done`. */
+		answer: mediumtext('answer'),
+		/** False: the vault has no answer. Null until `done`. */
+		found: boolean('found'),
+		/** JSON, `Source[]`. */
+		sources: mediumtext('sources'),
+		attempts: int('attempts').notNull().default(0),
+		/** Who holds the lease. Every write of the worker is guarded by it. */
+		token: char('token', { length: 36 }),
+		leaseUntil: datetime('lease_until', { fsp: 3 }),
+		errorCode: varchar('error_code', { length: 32 }),
+		timezone: varchar('timezone', { length: 64 }),
+		askedAt: datetime('asked_at', { fsp: 3 }).notNull(),
+		startedAt: datetime('started_at', { fsp: 3 }),
+		answeredAt: datetime('answered_at', { fsp: 3 }),
+		updatedAt: datetime('updated_at', { fsp: 3 }).notNull()
+	},
+	(table) => [
+		index('questions_user_asked_idx').on(table.userId, table.askedAt),
+		index('questions_state_lease_idx').on(table.state, table.leaseUntil)
+	]
+);
+
+export type QuestionRow = typeof questions.$inferSelect;
+
+export const RUN_KINDS = ['notes', 'ask'] as const;
+
+/**
+ * What each run of Claude took, recorded before it starts. It holds no text, and outlives what it
+ * was for: deleting history must not make room under the daily limits.
+ */
 export const noteRuns = mysqlTable(
 	'note_runs',
 	{
 		id: int('id').autoincrement().primaryKey(),
-		recordingId: char('recording_id', { length: 36 })
-			.notNull()
-			.references(() => recordings.id, { onDelete: 'cascade' }),
+		kind: mysqlEnum('kind', RUN_KINDS).notNull().default('notes'),
+		recordingId: char('recording_id', { length: 36 }).references(() => recordings.id, {
+			onDelete: 'set null'
+		}),
+		questionId: char('question_id', { length: 36 }).references(() => questions.id, {
+			onDelete: 'set null'
+		}),
 		model: varchar('model', { length: 100 }).notNull(),
 		/** `started` until it ends, so for good if the worker died. Then `ok` or an error code. */
 		outcome: varchar('outcome', { length: 32 }).notNull(),

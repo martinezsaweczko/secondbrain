@@ -83,6 +83,7 @@ beforeEach(async () => {
 		WORK_DIR: path.join(dir, 'work')
 	});
 	mkdirSync(settings.workDir);
+	await sql('DELETE FROM note_runs');
 	await sql('DELETE FROM users');
 	await sql('DELETE FROM note_names');
 	ana = await person('ana');

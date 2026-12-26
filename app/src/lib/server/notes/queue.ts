@@ -257,7 +257,7 @@ export async function startRun(
 	limit: DailyLimit
 ): Promise<number | 'limit' | 'lost'> {
 	const recent = sql`FROM (SELECT cost_usd FROM note_runs
-		WHERE created_at > TIMESTAMPADD(HOUR, -24, UTC_TIMESTAMP(3))) recent`;
+		WHERE kind = 'notes' AND created_at > TIMESTAMPADD(HOUR, -24, UTC_TIMESTAMP(3))) recent`;
 	const result = (await db.execute(sql`
 		INSERT INTO note_runs (recording_id, model, outcome, duration_ms, created_at)
 		SELECT j.recording_id, ${model}, 'started', 0, ${now} FROM note_jobs j

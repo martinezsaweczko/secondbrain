@@ -1,0 +1,22 @@
+CREATE TABLE `questions` (
+	`id` char(36) NOT NULL,
+	`user_id` int NOT NULL,
+	`text` text NOT NULL,
+	`state` enum('queued','answering','done','failed') NOT NULL DEFAULT 'queued',
+	`answer` mediumtext,
+	`found` boolean,
+	`sources` mediumtext,
+	`attempts` int NOT NULL DEFAULT 0,
+	`token` char(36),
+	`lease_until` datetime(3),
+	`error_code` varchar(32),
+	`timezone` varchar(64),
+	`asked_at` datetime(3) NOT NULL,
+	`started_at` datetime(3),
+	`answered_at` datetime(3),
+	`updated_at` datetime(3) NOT NULL,
+	CONSTRAINT `questions_id` PRIMARY KEY(`id`),
+	CONSTRAINT `questions_user_id_users_id_fk` FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE cascade ON UPDATE no action,
+	INDEX `questions_user_asked_idx` (`user_id`,`asked_at`),
+	INDEX `questions_state_lease_idx` (`state`,`lease_until`)
+);
