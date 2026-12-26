@@ -125,9 +125,10 @@ done
 expect 200 'GET /readyz' "$BASE/readyz"
 [ "$(admin_row)" = "$BEFORE" ] || fail "the admin row changed in the upgrade: $(admin_row)"
 ok 'upgraded from 0000 with the restricted user; the admin row is unchanged'
-[ "$(echo 'SELECT COUNT(*) FROM __drizzle_migrations' | mysql_as app smoke-app)" = 11 ] ||
+MIGRATIONS=$(find drizzle -maxdepth 1 -name '*.sql' | wc -l)
+[ "$(echo 'SELECT COUNT(*) FROM __drizzle_migrations' | mysql_as app smoke-app)" = "$MIGRATIONS" ] ||
 	fail 'not every migration is recorded'
-ok 'all 11 migrations recorded'
+ok "all $MIGRATIONS migrations recorded"
 expect 200 'GET /login' "$BASE/login"
 csp=$(grep -i '^content-security-policy:' "$WORK/headers" | cut -d: -f2- | tr -d '\r')
 script=$(echo "$csp" | tr ';' '\n' | sed 's/^ *//' | grep '^script-src')
