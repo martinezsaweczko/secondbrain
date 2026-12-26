@@ -2,6 +2,7 @@
 import { MAX_AUDIO_BYTES, MAX_LEVELS, stamp, UUID } from '#lib/recording.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
+import { validTimezone } from '#lib/server/notes/owner.ts';
 import { ownsVault } from '#lib/server/notes/view.ts';
 import { UploadError } from '#lib/server/recordings/files.ts';
 import { requireUser } from '#lib/server/recordings/guard.ts';
@@ -18,6 +19,11 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 	// The phone says whose audio this is: the cookie may by now be someone else's.
 	if (headers.get('x-owner') !== String(user.id)) error(409, 'Signed in as someone else');
 
+	// a phone that still has an older version of the page does not say
+	const purpose = headers.get('x-purpose') ?? 'note';
+	if (purpose !== 'note' && purpose !== 'question') error(400, 'Bad request');
+	if (purpose === 'question' && !ownsVault(user)) error(403, 'No vault');
+
 	const clientId = headers.get('x-client-id') ?? '';
 	const seconds = Number(headers.get('x-seconds'));
 	const levels = headers.get('x-levels') ?? '';
@@ -33,6 +39,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 			clientId,
 			seconds,
 			levels,
+			purpose,
+			timezone: purpose === 'question' ? validTimezone(headers.get('x-timezone')) : null,
 			recordedAt: new Date(at > 0 && at < now ? at : now),
 			body: request.body
 		});

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { afterNavigate } from '$app/navigation';
+	import { focusNext } from '#lib/client/focus.ts';
 	import { recorder } from '#lib/client/recorder.svelte.ts';
 	import { local, openTakes } from '#lib/client/takes.svelte.ts';
 	import type { LayoutProps } from './$types';
@@ -22,9 +23,12 @@
 	// On each new screen focus goes to the safe choice of a confirmation, else to the heading.
 	afterNavigate(({ type }) => {
 		if (type === 'enter') return;
+		const { selector } = focusNext;
+		focusNext.selector = null;
 		const target =
-			document.querySelector<HTMLElement>('[data-autofocus]') ??
-			document.querySelector<HTMLElement>('h1[tabindex]');
+			(selector && document.querySelector<HTMLElement>(selector)) ||
+			(document.querySelector<HTMLElement>('[data-autofocus]') ??
+				document.querySelector<HTMLElement>('h1[tabindex]'));
 		target?.focus({ preventScroll: true });
 	});
 </script>

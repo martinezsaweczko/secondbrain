@@ -1,7 +1,9 @@
 /** The microphone: one recording at a time, written to the device in pieces as it goes. */
 import { goto } from '$app/navigation';
 import { resolve } from '$app/paths';
+import { page } from '$app/state';
 import { DEFAULT_MAX_MINUTES, lengthLimit, STOP_AT_BYTES } from '#lib/recording.ts';
+import type { Purpose } from '#lib/server/db/schema.ts';
 import { strings } from '#lib/strings.ts';
 import { putPiece, putTake, removeTake, type Take } from './device.ts';
 import { addTake, lockName, say, upload } from './takes.svelte.ts';
@@ -15,14 +17,24 @@ export type Problem = 'denied' | 'no-microphone' | 'unsupported';
 
 export const recorder = $state({
 	phase: 'idle' as 'idle' | 'starting' | 'recording' | 'paused',
+	/** Of what is being recorded. */
+	purpose: 'note' as Purpose,
 	seconds: 0,
 	levels: '',
 	/** The server's MAX_AUDIO_MINUTES; the recording stops just before it. */
 	maxMinutes: DEFAULT_MAX_MINUTES,
 	/** Near that length. */
 	soon: false,
-	/** What takes the place of the open recording: a failure, or a take that was cut short. */
-	screen: null as null | { kind: Problem } | { kind: 'interrupted'; id: string },
+	/**
+	 * What takes the place of the open recording or the question form: a failure, a take that was
+	 * cut short, or a question on its way to the server. Only the screens of its purpose show it.
+	 */
+	screen: null as
+		| null
+		| (
+				| { kind: Problem; purpose: Purpose }
+				| { kind: 'interrupted' | 'sending'; id: string; purpose: Purpose }
+		  ),
 	/** True when the device would not store the audio: closing the page would lose it. */
 	unsaved: false
 });
@@ -50,16 +62,36 @@ let session: Session | null = null;
 const elapsed = (s: Session) =>
 	s.before + (recorder.phase === 'recording' ? (performance.now() - s.since) / 1000 : 0);
 
+const homeOf = (purpose: Purpose) =>
+	purpose === 'question' ? resolve('/ask') : resolve('/(save)');
+
 async function fail(kind: Problem) {
+	const { purpose } = recorder;
 	recorder.phase = 'idle';
-	await goto(resolve('/(save)'));
-	recorder.screen = { kind };
+	await goto(homeOf(purpose));
+	recorder.screen = { kind, purpose };
+}
+
+/** Sends a spoken question and opens its page, unless the person has gone elsewhere meanwhile. */
+export async function askTake(id: string) {
+	recorder.screen = { kind: 'sending', id, purpose: 'question' };
+	await goto(resolve('/ask'));
+	const question = await upload(id);
+	// not sent: that screen says why, or the list of what is only here does
+	if (!question) return;
+	const { screen } = recorder;
+	const waiting =
+		screen?.kind === 'sending' && screen.id === id && page.url.pathname === resolve('/ask');
+	if (waiting) await goto(resolve('/ask/[id]', { id: question }));
+	else say(strings.ask.sent);
+	if (recorder.screen === screen && screen?.kind === 'sending') recorder.screen = null;
 }
 
 /** Call straight from the tap: iPhones only allow audio that a tap started. */
-export async function start(userId: number) {
+export async function start(userId: number, purpose: Purpose) {
 	if (recorder.phase !== 'idle') return;
 	recorder.phase = 'starting';
+	recorder.purpose = purpose;
 	recorder.screen = null;
 
 	if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return fail('unsupported');
@@ -99,7 +131,10 @@ export async function start(userId: number) {
 		mime: media.mimeType || mimeType || 'audio/webm',
 		seconds: 0,
 		levels: '',
-		state: 'recording'
+		state: 'recording',
+		purpose,
+		// so that "yesterday" is this person's yesterday
+		timezone: purpose === 'question' ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined
 	};
 	// held while this tab records: other tabs leave the take alone
 	let release = () => {};
@@ -263,16 +298,21 @@ async function finish(why: 'user' | 'interrupted' | 'full' | 'cancel') {
 
 	// the recorder goes first: the new screen's heading must be the one that gets the focus
 	recorder.phase = 'idle';
-	await goto(resolve('/(save)'));
+	const purpose = s.take.purpose!;
+	if (keep && why !== 'interrupted' && purpose === 'question') {
+		if (why === 'full') say(strings.recording.question.full);
+		return askTake(s.take.id);
+	}
+	await goto(homeOf(purpose));
 	if (!keep) {
 		if (why !== 'cancel') say(strings.recording.nothing);
 		return;
 	}
-	if (why === 'interrupted') recorder.screen = { kind: 'interrupted', id: s.take.id };
+	if (why === 'interrupted') recorder.screen = { kind: 'interrupted', id: s.take.id, purpose };
 	else {
 		const full = why === 'full';
-		if (full) say(strings.recording.full);
+		if (full) say(strings.recording.note.full);
 		// again afterwards: "Uploaded." would otherwise be all that is left of why it stopped
-		void upload(s.take.id).then(() => full && say(strings.recording.full));
+		void upload(s.take.id).then(() => full && say(strings.recording.note.full));
 	}
 }

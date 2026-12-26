@@ -16,8 +16,9 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const home = $derived(page.route.id === '/(save)' && !recorder.screen);
-	const problem = $derived(recorder.screen && recorder.screen.kind !== 'interrupted');
+	const screen = $derived(recorder.screen?.purpose === 'note' ? recorder.screen : null);
+	const home = $derived(page.route.id === '/(save)' && !screen);
+	const problem = $derived(screen && screen.kind !== 'interrupted');
 	const busy = $derived(
 		data.items.some(
 			(i) =>
@@ -102,6 +103,6 @@
 		</svelte:element>
 	{/snippet}
 	<svelte:element this={home ? 'div' : 'main'} class="open">
-		{#if recorder.screen}<LocalScreen />{:else}{@render children()}{/if}
+		{#if screen}<LocalScreen />{:else}{@render children()}{/if}
 	</svelte:element>
 </Shell>

@@ -46,19 +46,22 @@ export const strings = {
 
 	dock: {
 		label: 'Record',
-		question: 'What should your voice do?',
+		choose: 'What should your voice do?',
 		save: 'Save',
-		ask: 'Ask (not available yet)',
-		askShort: 'Ask',
+		ask: 'Ask',
 		record: 'Record a note',
 		recordWhy: 'You check the text before it’s saved',
+		question: 'Ask a question',
+		another: 'Ask something else',
+		questionWhy: 'Nothing is added to your vault',
+		noVault: 'Connect a vault first',
+		noVaultWhy: 'Ask looks for answers in it',
 		retry: 'Try again',
 		retryWhy: 'Then tap Allow',
 		starting: 'Allow the microphone'
 	},
 
 	recording: {
-		label: 'Recording a note',
 		listening: 'Listening…',
 		hearing: 'Hearing you',
 		quiet: 'Quiet right now',
@@ -67,22 +70,35 @@ export const strings = {
 		keepTab: 'Keep this tab open until you stop.',
 		unsaved: 'This browser isn’t storing the audio. Don’t close this page until it has uploaded.',
 		cancel: 'Cancel…',
-		stopNamed: 'Stop and keep the note',
-		stop: 'Stop',
-		stopNext: 'You check the text next',
+		note: {
+			label: 'Recording a note',
+			stopNamed: 'Stop and keep the note',
+			stop: 'Stop',
+			stopNext: 'You check the text next',
+			stopsAt: (time: string) => `Nearly the longest a note can be. It stops by itself at ${time}.`,
+			full: 'Stopped: this note reached the longest it can be. The rest wasn’t recorded.'
+		},
+		question: {
+			label: 'Recording a question',
+			stopNamed: 'Stop and ask',
+			stop: 'Stop and ask',
+			stopNext: 'Nothing is added to your vault',
+			stopsAt: (time: string) =>
+				`Nearly the longest a recording can be. It stops by itself at ${time}.`,
+			full: 'Stopped: this recording reached the longest it can be. The rest wasn’t recorded.'
+		},
 		confirmCancel: (time: string) => ({
 			title: `Discard ${time}?`,
 			text: 'Recording is paused. If you discard it, it can’t be recovered.',
 			yes: 'Discard',
 			no: 'Keep recording'
 		}),
-		stopsAt: (time: string) => `Nearly the longest a note can be. It stops by itself at ${time}.`,
 		nothing: 'Nothing was recorded.',
-		full: 'Stopped: this note reached the longest it can be. The rest wasn’t recorded.',
 		stoppedAt: (time: string) => `Recording stopped at ${time}`,
 		interrupted: (time: string) =>
 			`You left the app or the phone locked, or the page was closed. Everything up to ${time} is safe on this device. Anything after that wasn’t recorded.`,
-		keep: (time: string) => `Keep ${time}`
+		keep: (time: string) => `Keep ${time}`,
+		askWith: (time: string) => `Ask with ${time}`
 	},
 
 	microphone: {
@@ -125,6 +141,7 @@ export const strings = {
 		notesFailed: 'Couldn’t write the notes',
 		becameNotes: 'Your notes are ready.',
 		recording: (time: string) => `Recording, ${time}`,
+		question: (time: string) => `Question, ${time}`,
 		ready: 'Ready to review',
 		failed: 'Couldn’t transcribe',
 		transcribing: 'Transcribing…',
@@ -147,6 +164,7 @@ export const strings = {
 			network: 'The connection dropped.',
 			signedOut: 'You’re signed out. Sign in again, then try again.',
 			otherAccount: 'This account can’t upload it. Sign in with the account that recorded it.',
+			noVault: 'Only someone with a connected vault can ask. This account has none.',
 			tooLarge: 'The recording is too long for the server.',
 			notAudio: 'The server couldn’t recognise it as audio.',
 			server: 'The server couldn’t store it just now.',
@@ -170,6 +188,9 @@ export const strings = {
 		cut: 'This text was too long, so its end was cut off. Saving deletes the audio, and the rest with it.',
 		empty: 'There’s no text to save.',
 		tooLong: 'That text is too long to save.',
+		meantToAsk: 'Meant as a question?',
+		askInstead: 'Ask this instead',
+		tooLongToAsk: 'That’s too long for a question. Shorten it, or make notes from it.',
 		changed: 'This recording changed in the meantime. Go back and open it again.',
 		play: 'Play recording',
 		pause: 'Pause recording',
@@ -182,6 +203,95 @@ export const strings = {
 		saved: 'Text saved.',
 		discarded: 'Recording discarded',
 		offline: 'That didn’t reach the server. Your text is still here: try again.'
+	},
+
+	ask: {
+		title: 'What do you want to find?',
+		label: 'Type a question',
+		placeholder: 'Type a question, or use the big button to speak…',
+		send: 'Ask',
+		help: 'Answers come only from your vault. Typing is quicker than speaking.',
+		notSent: 'Not sent yet',
+		empty: 'Type a question first.',
+		tooLong: 'That’s too long for a question. Try a shorter one.',
+		tooMany: 'You have too many questions waiting for an answer. Try again when some are done.',
+		offline: 'That didn’t reach the server. Your question is still here: try again.',
+		sent: 'Your question was sent.',
+		noVaultTitle: 'No vault connected',
+		noVaultText:
+			'Answers come from your own Obsidian vault. Until one is connected, there’s nothing to search. You can still record and keep the text.'
+	},
+
+	asking: {
+		question: 'Question',
+		youAsked: 'You asked',
+		sendingTitle: 'Sending your question',
+		sending: 'Uploading…',
+		keepOpen: 'Keep the app open until this finishes.',
+		hearingTitle: 'Turning your question into text',
+		transcribing: 'Transcribing…',
+		transcribingFor: (seconds: number) => `${seconds} s so far. Usually 10 seconds or more.`,
+		hearingQueued: 'Waiting to be transcribed',
+		hearingRetry: 'The last try didn’t work. It will be tried again by itself.',
+		hearingBusy: 'It hasn’t started yet. A long recording may be ahead of it.',
+		hearingDown:
+			'The transcription service isn’t answering. Your question is kept and goes on when it does.',
+		transcribeNext: 'Turn it into text',
+		searchNext: 'Search your notes',
+		queued: 'Waiting to start…',
+		retrying: 'The first try didn’t work. Trying once more…',
+		reading: 'Reading your notes…',
+		soFar: (seconds: number) => `${seconds} s so far`,
+		writing: 'Still writing…',
+		stay: 'Keep the app open for the answer.',
+		vault:
+			'The vault can’t be reached right now. Your question is kept, and it’s answered when it’s back.',
+		daily:
+			'Today’s limit for questions is reached. Yours is kept, and it’s answered by itself when there is room again, within 24 hours.',
+		unanswered:
+			'The part that reads your vault isn’t answering. Your question is kept: it goes on when it’s back.',
+		edit: 'Edit question',
+		cancel: 'Cancel'
+	},
+
+	answer: {
+		title: 'Answer',
+		ready: (notes: number) =>
+			notes === 0
+				? 'That’s the whole answer.'
+				: `That’s the whole answer. It uses ${notes === 1 ? '1 note' : `${notes} notes`}.`,
+		sources: 'Notes used',
+		note: 'note',
+		top: 'Top of the vault',
+		openInObsidian: 'Open in Obsidian',
+		another: 'Ask another',
+		noneTitle: 'Nothing found in your vault',
+		noneText: 'No note answers this, in English or Spanish.',
+		noneNext: 'Try other words, or save a note about it.',
+		changed: 'This question changed in the meantime. Reload the page.',
+		offline: 'That didn’t reach the server. Try again.'
+	},
+
+	askFailed: {
+		title: 'Couldn’t get an answer',
+		dailyTitle: 'Today’s limit is reached',
+		kept: 'Your question is kept.',
+		reasons: {
+			claude: 'Claude couldn’t be reached, or answered with an error.',
+			timeout: 'It took too long.',
+			limit: 'It needed more than one question may use. A narrower question can help.',
+			setup:
+				'Claude refused the request. The key, the credit or the model needs a look by the admin.',
+			vault: 'The vault can’t be reached right now.',
+			daily: 'There are no more answers for now. There’s room again within 24 hours.',
+			stopped: 'It was interrupted before the answer was ready.',
+			other: 'Something went wrong.'
+		},
+		retry: 'Try again',
+		heardTitle: 'Couldn’t turn your question into text',
+		silentTitle: 'No words were heard',
+		silent: 'Ask it again a little louder, or type it.',
+		type: 'Type it instead'
 	},
 
 	transcribing: {

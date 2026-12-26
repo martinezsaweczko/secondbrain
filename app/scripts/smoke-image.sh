@@ -30,7 +30,7 @@ cleanup() {
 		"$ENGINE" logs "$NAME" 2>&1 || true
 	fi
 	"$ENGINE" unpause "$DB_NAME" >/dev/null 2>&1 || true
-	"$ENGINE" rm -f -v "$NAME" "$NAME-https" "$WORKER" "$DB_NAME" >/dev/null 2>&1 || true
+	"$ENGINE" rm -f -v "$NAME" "$NAME-https" "$NAME-ask" "$WORKER" "$DB_NAME" >/dev/null 2>&1 || true
 	"$ENGINE" volume rm "$VOLUME" >/dev/null 2>&1 || true
 	[ -n "$WHISPER_PID" ] && kill "$WHISPER_PID" 2>/dev/null || true
 	[ -n "$FAKE_PID" ] && kill "$FAKE_PID" 2>/dev/null || true
@@ -247,6 +247,42 @@ expect "303 $BASE/?done=saved" 'save the text' -b "$BOSS" -X POST -H "Origin: $B
 [ "$(echo 'SELECT state, transcript FROM recordings' | mysql_as app smoke-app)" = $'approved\tkept words' ] ||
 	fail 'the text was not kept'
 ok 'saved: text kept, audio gone'
+
+# ---------- ask: typed and spoken, up to where the worker takes over ----------
+[[ $(send "$BOSS" "$WORK/note.webm" 0a1b2c3d-0000-4000-8000-000000000005 -H 'x-purpose: question') == 403* ]] ||
+	fail 'a question was taken although nobody has a vault'
+ok 'without a vault a question is refused -> 403'
+MAIN_BASE=$BASE
+BASE="http://localhost:$((APP_PORT + 2))"
+start_app "$NAME-ask" "$((APP_PORT + 2))" "$BASE" -e VAULT_OWNER_EMAIL=boss@example.com
+for _ in $(seq 30); do [ "$(hit "$BASE/readyz")" = '200 ' ] && break; sleep 1; done
+expect 200 'the question form' -b "$BOSS" "$BASE/ask"
+expect 403 'someone without the vault cannot ask' -b "$READER" -X POST -H "Origin: $BASE" \
+	-H 'Accept: text/html' --data 'question=not mine' "$BASE/ask"
+state_of() { hit -b "$BOSS" "$BASE/api/questions/$1" >/dev/null; node -e \
+	'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).state)' "$WORK/body"; }
+got=$(hit -b "$BOSS" -X POST -H "Origin: $BASE" -H 'Accept: text/html' \
+	--data 'question=typed+smoke+question&timezone=Europe/Madrid' "$BASE/ask")
+[[ $got == "303 $BASE/ask/"* ]] || fail "typed question: $got"
+TYPED=${got##*/}
+expect 200 'the page of a typed question' -b "$BOSS" "$BASE/ask/$TYPED"
+grep -q 'typed smoke question' "$WORK/body" || fail 'the question is not on its page'
+[ "$(state_of "$TYPED")" = queued ] || fail 'the typed question does not wait for the worker'
+ok 'a typed question waits for the worker'
+[ "$(send "$BOSS" "$WORK/note.webm" 0a1b2c3d-0000-4000-8000-000000000006 \
+	-H 'x-purpose: question' -H 'x-timezone: Europe/Madrid')" = '200 ' ] || fail 'spoken question'
+SPOKEN=$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).id)' "$WORK/body")
+expect 200 'the page of a spoken question' -b "$BOSS" "$BASE/ask/$SPOKEN"
+for _ in $(seq 30); do [ "$(state_of "$SPOKEN")" = queued ] && break; sleep 1; done
+[ "$(state_of "$SPOKEN")" = queued ] || fail 'the spoken question did not become text'
+grep -q 'smoke test words' "$WORK/body" || fail 'the spoken question has no words'
+ok 'a spoken question becomes text and waits for the worker'
+expect 404 "someone else's question" -b "$READER" "$BASE/ask/$SPOKEN"
+expect 404 "someone else's question, as data" -b "$READER" "$BASE/api/questions/$SPOKEN"
+[ "$(echo "SELECT COUNT(*) FROM note_jobs" | mysql_as app smoke-app)" = 0 ] || fail 'a question became a note'
+"$ENGINE" logs "$NAME-ask" 2>&1 | grep -E 'smoke (test|question)|@example' && fail 'a question was logged'
+"$ENGINE" rm -f "$NAME-ask" >/dev/null
+BASE=$MAIN_BASE
 # from inside: on GitHub's runners `podman stop` cannot signal the container
 "$ENGINE" exec "$WORKER" sh -c 'kill -TERM 1'
 running() { "$ENGINE" inspect -f '{{.State.Running}}' "$WORKER"; }
