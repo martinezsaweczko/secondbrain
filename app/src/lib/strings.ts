@@ -382,9 +382,14 @@ export const strings = {
 		states: { starting: 'Connecting…', on: 'Connected', waiting: 'Sync has stopped' },
 		firstTime: 'Getting your vault. This can take a few minutes the first time.',
 		synced: 'Last change synced:',
-		refused:
-			'A safety check stopped it before anything was sent. The log of the sync container says why.',
-		stopped: 'It tries again by itself. If this stays, look at the log of the sync container.',
+		problems: {
+			refused:
+				'A safety check stopped it before anything was sent. The log of the sync container says why.',
+			offline: 'Obsidian can’t be reached right now. It tries again by itself.',
+			'no-vault': 'Obsidian says this vault no longer exists. New notes wait on the server.',
+			login: 'Connect again below.',
+			unknown: 'It tries again by itself. If this stays, look at the log of the sync container.'
+		},
 		installing: 'Getting ready',
 		installingHelp: 'The server is installing Obsidian’s sync program. This takes a minute or two.',
 		unreachable: 'The sync program doesn’t answer',
@@ -420,6 +425,9 @@ export const strings = {
 			'vault-password': 'That vault encryption password isn’t right.',
 			'vault-password-needed': 'This vault has its own encryption password. Enter it too.',
 			'no-vault': 'This Obsidian account doesn’t have that vault.',
+			'many-vaults': 'This Obsidian account has more than one vault with that name.',
+			'other-vault':
+				'This is another vault with the same name. The server already holds notes of the first one, so it didn’t connect.',
 			unknown: 'That didn’t work. Try again in a moment.',
 			unreachable: 'The sync program didn’t answer. Reload the page to see if it worked.'
 		}

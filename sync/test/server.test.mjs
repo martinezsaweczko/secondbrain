@@ -24,6 +24,7 @@ const ACCOUNT = {
 	email: 'ana@example.com',
 	password: '-dash "quote" $HOME=1 ñ',
 	code: '123456',
+	id: 'aaa',
 	vault: 'Invented Vault',
 	vaultPassword: 'vault secret =1'
 };
@@ -36,6 +37,17 @@ const calls = () => {
 	return existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
 };
 const ready = () => existsSync(path.join(state, 'ready'));
+const token = () => existsSync(path.join(state, 'obsidian-headless', 'auth_token'));
+/** Processes of this test, found by its folder in their environment. */
+const running = () =>
+	readdirSync('/proc').filter((pid) => {
+		if (!/^\d+$/.test(pid) || Number(pid) === server.pid) return false;
+		try {
+			return readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`STATE_DIR=${state}\0`);
+		} catch {
+			return false;
+		}
+	});
 
 async function until(check, what) {
 	for (let i = 0; i < 200 && (server?.exitCode ?? null) === null; i++) {
@@ -108,7 +120,8 @@ test('connects, syncs, disconnects, and leaves no password anywhere', async () =
 	assert.ok(Date.now() - Date.parse(status.syncedAt) < 10_000);
 	assert.ok(ready());
 	// node, private-args.mjs, the program, and the end: no arguments that others could read
-	assert.deepEqual(calls().slice(0, 2), ['login argv=4', 'sync-setup argv=4']);
+	const steps = ['login argv=4', 'sync-list-remote argv=4', 'sync-setup argv=4'];
+	assert.deepEqual(calls().slice(0, 3), steps);
 
 	assert.deepEqual(await send({ action: 'disconnect' }), { error: null });
 	assert.equal((await send({ action: 'status' })).state, 'off');
@@ -150,6 +163,67 @@ test('tells a missing vault and a missing network apart', async () => {
 	assert.equal((await send(LOGIN)).error, 'network');
 });
 
+test('never connects the folder to another vault, whichever id comes first', async () => {
+	for (const id of ['000', 'zzz']) {
+		await serve();
+		assert.equal((await send(LOGIN)).error, null);
+		await end();
+		await serve({ account: { ...ACCOUNT, id } });
+		assert.equal((await send(LOGIN)).error, 'other-vault');
+		assert.deepEqual(readdirSync(path.join(state, 'obsidian-headless/sync')), ['aaa']);
+		assert.ok(!ready() && !token());
+		await end();
+	}
+	await serve({ account: { ...ACCOUNT, twice: true } });
+	assert.equal((await send(LOGIN)).error, 'many-vaults');
+});
+
+test('shows a lost login, vault or connection while the program keeps trying', async () => {
+	writeFileSync(path.join(state, 'ready'), '');
+	for (const [line, problem] of [
+		['Error: Failed to authenticate: Invalid token', 'login'],
+		['Error: Failed to authenticate: Vault not found', 'no-vault'],
+		['Disconnected from server', 'offline']
+	]) {
+		// the program goes on, or ends
+		for (const FAKE_STAY of ['1', '']) {
+			await serve({ FAKE_SAY: line, FAKE_STAY });
+			await until(() => output.includes(line), 'the message');
+			if (!FAKE_STAY) await until(() => output.includes('stopped ('), 'the end');
+			assert.equal((await inState('waiting')).problem, problem);
+			await end();
+		}
+	}
+});
+
+test('disconnecting forgets the login even if Obsidian does not answer', async () => {
+	await serve({ account: { ...ACCOUNT, hangs: true }, SYNC_STEP_MS: '1000' });
+	assert.equal((await send(LOGIN)).error, null);
+	assert.ok(token());
+	assert.equal((await send({ action: 'disconnect' })).error, null);
+	assert.ok(!token() && !ready());
+});
+
+test('leaves nothing running when it is stopped in the middle of a change', async () => {
+	await serve({ account: { ...ACCOUNT, hangs: true } });
+	assert.equal((await send(LOGIN)).error, null);
+	await inState('on');
+	const answer = send({ action: 'disconnect' }).catch(() => null);
+	await until(() => calls().includes('logout argv=4'), 'logging out');
+	await end();
+	await answer;
+	assert.deepEqual(running(), []);
+});
+
+test('disconnecting ends the running sync', async () => {
+	writeFileSync(path.join(state, 'ready'), '');
+	await serve();
+	await inState('on');
+	assert.ok(running().length > 0);
+	assert.equal((await send({ action: 'disconnect' })).error, null);
+	assert.deepEqual(running(), []);
+});
+
 test('two changes at once: the second is told to wait', async () => {
 	await serve();
 	const errors = (await Promise.all([send(LOGIN), send(LOGIN)])).map((answer) => answer.error);
@@ -169,6 +243,10 @@ test('answers only to the key, once, and not after a minute', async () => {
 	const once = seal(status);
 	assert.equal((await post(once)).status, 200);
 	await refused(once);
+	const early = seal(status, Date.now() - 5000);
+	await end();
+	await serve();
+	await refused(early);
 	const changed = Buffer.from(seal(status), 'base64');
 	changed[40] ^= 1;
 	await refused(changed.toString('base64'));
@@ -187,11 +265,11 @@ test('starts by itself after a restart, also after a login by hand', async () =>
 test('tries again when sync stops, and says why', async () => {
 	writeFileSync(path.join(state, 'ready'), '');
 	const attempts = () => calls().filter((call) => call.startsWith('pull-only')).length;
-	await serve({ FAKE_SAY: 'No account logged in. Run "ob login" first.' });
+	await serve({ FAKE_STAY: '', FAKE_SAY: 'No account logged in. Run "ob login" first.' });
 	assert.equal((await inState('waiting')).problem, 'login');
 	await until(() => attempts() > 2, 'trying again');
 	await end();
-	await serve({ FAKE_SAY: 'Sync refused. Nothing was sent.' });
+	await serve({ FAKE_STAY: '', FAKE_SAY: 'Sync refused. Nothing was sent.' });
 	assert.equal((await inState('waiting')).problem, 'refused');
 });
 

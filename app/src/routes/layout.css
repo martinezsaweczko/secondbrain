@@ -386,6 +386,7 @@
 		font-weight: 400;
 	}
 	.fields input {
+		font-weight: 400;
 		width: 100%;
 		min-height: 50px;
 		padding: 0 14px;

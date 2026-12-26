@@ -29,7 +29,12 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		recent,
 		vault: config().vaultName,
 		confirm: recent && url.searchParams.get('confirm') === 'disconnect',
-		notice: done === 'connected' || done === 'disconnected' ? t.done[done] : null
+		// not when the page is opened again later and it is no longer true
+		notice:
+			(done === 'connected' && (status?.state === 'starting' || status?.state === 'on')) ||
+			(done === 'disconnected' && status?.state === 'off')
+				? t.done[done]
+				: null
 	};
 };
 

@@ -142,6 +142,9 @@ jobs:
           status=0
           podman run --rm "$LOCAL" || status=$?
           [ "$status" -eq 3 ]
+      - name: Check sync waits for the web app to connect Obsidian
+        if: matrix.folder == 'sync'
+        run: sync/test/smoke-image.sh "$LOCAL"
 
       - name: The worker image contains no Claude Code
         if: matrix.folder == 'worker'

@@ -50,6 +50,7 @@ beforeAll(async () => {
 				email: LOGIN.email,
 				password: LOGIN.password,
 				code: '123456',
+				id: 'aaa',
 				vault: 'Invented Vault',
 				vaultPassword: 'v'
 			})

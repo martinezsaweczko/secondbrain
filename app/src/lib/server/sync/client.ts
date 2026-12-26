@@ -8,7 +8,7 @@ import { seal } from './seal.ts';
 type Target = NonNullable<Settings['sync']>;
 
 const STATES = ['off', 'starting', 'on', 'waiting'] as const;
-const PROBLEMS = ['login', 'refused', 'unknown'] as const;
+const PROBLEMS = ['login', 'no-vault', 'offline', 'refused', 'unknown'] as const;
 const ERRORS = [
 	'invalid',
 	'installing',
@@ -20,6 +20,8 @@ const ERRORS = [
 	'vault-password',
 	'vault-password-needed',
 	'no-vault',
+	'many-vaults',
+	'other-vault',
 	'unknown'
 ] as const;
 
@@ -74,7 +76,7 @@ export async function syncStatus(target: Target): Promise<SyncStatus | null> {
 
 /** Null when it worked. */
 async function change(target: Target, message: object): Promise<SyncError | null> {
-	const answer = await send(target, message, 90_000);
+	const answer = await send(target, message, 100_000);
 	if (!answer) return 'unreachable';
 	return answer.error === null ? null : (oneOf(ERRORS, answer.error) ?? 'unknown');
 }

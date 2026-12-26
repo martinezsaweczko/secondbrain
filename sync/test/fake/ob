@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stands in for Obsidian Headless: keeps its settings, writes down how it was started, and tries
 // to send what the test asks for the way the real program does: a log line, then the message.
-const { appendFileSync, readFileSync, writeFileSync } = require('node:fs');
+const { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require('node:fs');
 
 const { FAKE_CONFIG, FAKE_CALLS, FAKE_SEND = '[]', FAKE_DOWNLOAD, SYNC_GATE = '' } = process.env;
 const [command, ...args] = process.argv.slice(2);
@@ -15,7 +15,7 @@ const fail = (code, text) => {
 	console.error(text);
 	process.exit(code);
 };
-if (['login', 'logout', 'sync-setup'].includes(command)) {
+if (['login', 'logout', 'sync-setup', 'sync-list-remote'].includes(command)) {
 	const account = JSON.parse(FAKE_ACCOUNT);
 	appendFileSync(FAKE_CALLS, `${command} argv=${readFileSync('/proc/self/cmdline', 'utf8').split('\0').length}\n`);
 	if (command === 'login') {
@@ -28,12 +28,32 @@ if (['login', 'logout', 'sync-setup'].includes(command)) {
 		console.log(`Logged in as ${account.email}`);
 	}
 	if (command === 'sync-setup') {
-		if (value('--vault') !== account.vault) fail(3, 'Vault not found.');
+		if (value('--vault') !== account.id) fail(3, 'Vault not found.');
 		if (account.vaultPassword && !value('--password')) fail(2, 'Password not provided.');
 		if (account.vaultPassword && value('--password') !== account.vaultPassword)
 			fail(2, 'Failed to validate password.');
 	}
-	process.exit(0);
+	const { STATE_DIR } = process.env;
+	const token = `${STATE_DIR}/obsidian-headless/auth_token`;
+	if (command === 'login') {
+		mkdirSync(`${STATE_DIR}/obsidian-headless`, { recursive: true });
+		writeFileSync(token, 'T');
+	}
+	if (command === 'logout') {
+		if (account.hangs) setInterval(() => {}, 1000);
+		else rmSync(token, { force: true });
+	}
+	if (command === 'sync-list-remote') {
+		const vaults = account.vault ? [{ id: account.id, name: account.vault }] : [];
+		console.log(JSON.stringify({ vaults: account.twice ? [...vaults, ...vaults] : vaults, shared: [] }));
+	}
+	if (command === 'sync-setup') {
+		const folder = `${STATE_DIR}/obsidian-headless/sync/${account.id}`;
+		mkdirSync(folder, { recursive: true });
+		writeFileSync(`${folder}/config.json`, JSON.stringify({ vaultPath: process.env.VAULT_DIR }));
+	}
+	if (!account.hangs || command !== 'logout') process.exit(0);
+	return;
 }
 const config = JSON.parse(readFileSync(FAKE_CONFIG, 'utf8'));
 
@@ -64,8 +84,8 @@ if (command === 'sync-config') {
 			}
 		}
 	}	if (process.env.FAKE_SAY) console.error(process.env.FAKE_SAY);
-	else if (process.env.FAKE_STAY) {
-		console.log('Fully synced');
+	if (process.env.FAKE_STAY) {
+		if (!process.env.FAKE_SAY) console.log('Fully synced');
 		if (how === 'continuous') setInterval(() => {}, 1000);
 	}
 }

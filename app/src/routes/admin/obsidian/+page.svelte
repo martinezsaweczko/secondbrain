@@ -64,7 +64,7 @@
 		{:else if connected}
 			<h2 class="t2">{t.states[status.state === 'off' ? 'starting' : status.state]}</h2>
 			{#if status.state === 'waiting'}
-				<p>{status.problem === 'refused' ? t.refused : t.stopped}</p>
+				<p>{t.problems[status.problem ?? 'unknown']}</p>
 			{:else if status.syncedAt}
 				<p class="soft">{t.synced} <LocalTime iso={status.syncedAt} time /></p>
 			{:else}
@@ -96,6 +96,8 @@
 						return async ({ update }) => {
 							// what was typed stays after a mistake
 							await update({ reset: false });
+							// after a mistake too: the sign-in may be too old by now
+							await invalidateAll();
 							sending = false;
 						};
 					}}

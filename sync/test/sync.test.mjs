@@ -110,6 +110,13 @@ test('the rules were checked against this version of the program', () => {
 	);
 });
 
+test('refuses a folder that is set up for two vaults', () => {
+	const other = path.join(path.dirname(data), 'another');
+	mkdirSync(other);
+	cpSync(path.join(data, 'config.json'), path.join(other, 'config.json'));
+	refused(run('run'), /more than one vault/);
+});
+
 test('without SYNC_MODE it only downloads, and nothing may leave', () => {
 	const result = run('run', { SYNC_MODE: '' });
 	assert.equal(result.status, 0, result.output);

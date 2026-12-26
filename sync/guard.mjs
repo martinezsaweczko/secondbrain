@@ -33,11 +33,15 @@ class Refusal extends Error {}
 /** The program's own settings and list of files, for this vault. */
 function readState() {
 	const root = path.join(STATE, 'obsidian-headless', 'sync');
+	const found = [];
 	for (const id of existsSync(root) ? readdirSync(root) : []) {
 		const file = path.join(root, id, 'config.json');
 		if (!existsSync(file)) continue;
 		const config = JSON.parse(readFileSync(file, 'utf8'));
-		if (path.resolve(config.vaultPath) !== path.resolve(VAULT)) continue;
+		if (path.resolve(config.vaultPath) === path.resolve(VAULT)) found.push({ id, config });
+	}
+	if (found.length > 1) throw new Refusal('This folder is set up for more than one vault.');
+	for (const { id, config } of found) {
 		const database = path.join(root, id, 'state.db');
 		if (!existsSync(database)) return { config, complete: false, known: [], pending: new Set() };
 		const db = new DatabaseSync(database);
