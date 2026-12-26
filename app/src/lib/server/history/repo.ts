@@ -8,7 +8,7 @@ import { and, eq, inArray, lt, sql, type SQL } from 'drizzle-orm';
 import { cutoff, type Period } from '../../history.ts';
 import { UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
-import { retried } from '../db/sql.ts';
+import { noText, retried } from '../db/sql.ts';
 import { noteJobs, recordings, users } from '../db/schema.ts';
 import type { Outcome } from '../recordings/repo.ts';
 
@@ -151,7 +151,7 @@ async function forget(tx: Tx, ids: string[]) {
 	await tx.delete(noteJobs).where(inArray(noteJobs.recordingId, ids));
 	await tx
 		.update(recordings)
-		.set({ state: 'discarded', transcript: null, updatedAt: new Date() })
+		.set({ state: 'discarded', ...noText, updatedAt: new Date() })
 		.where(inArray(recordings.id, ids));
 }
 

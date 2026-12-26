@@ -4,11 +4,12 @@
  * lease that runs out; a worker that comes back late finds its write ignored.
  */
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql, type SQL } from 'drizzle-orm';
 import { fitTranscript } from '../../recording.ts';
+import { knownModel, type SpeechModel } from '../../speech.ts';
 import type { Db } from '../db/index.ts';
-import { questions, recordings, type Purpose } from '../db/schema.ts';
-import { affected, fromNow, now } from '../db/sql.ts';
+import { questions, recordings, users, type Purpose } from '../db/schema.ts';
+import { affected, fromNow, noText, now } from '../db/sql.ts';
 import { removeAudio, sweepOrphans, sweepParts } from './files.ts';
 
 export const MAX_ATTEMPTS = 3;
@@ -27,6 +28,8 @@ export interface Job {
 	seconds: number;
 	attempts: number;
 	purpose: Purpose;
+	/** What to transcribe it with. */
+	model: SpeechModel;
 }
 
 /** Only the holder of a live lease may write. */
@@ -71,11 +74,16 @@ export async function claim(db: Db, leaseSeconds = LEASE_SECONDS): Promise<Job |
 			audioFile: recordings.audioFile,
 			seconds: recordings.seconds,
 			attempts: recordings.attempts,
-			purpose: recordings.purpose
+			purpose: recordings.purpose,
+			wanted: recordings.wantedModel,
+			usual: users.speechModel
 		})
 		.from(recordings)
+		.innerJoin(users, eq(users.id, recordings.userId))
 		.where(eq(recordings.token, token));
-	return row ? { ...row, token, audioFile: row.audioFile ?? '' } : null;
+	if (!row) return null;
+	const { wanted, usual, audioFile, ...rest } = row;
+	return { ...rest, token, audioFile: audioFile ?? '', model: knownModel(wanted ?? usual) };
 }
 
 /** Whisper is not answering: what is queued says so instead of "waiting its turn". */
@@ -92,6 +100,36 @@ export async function renew(db: Db, job: Job, leaseSeconds = LEASE_SECONDS): Pro
 	return affected(result) > 0;
 }
 
+/**
+ * "Transcribe again" came to nothing: back to the review with the text from before. In SQL as
+ * text, because the order counts here: MySQL sets one column after the other.
+ */
+export async function backToEarlier(
+	db: Db,
+	where: SQL | undefined,
+	errorCode: SQL | string | null
+): Promise<boolean> {
+	const result = await db.execute(sql`
+		UPDATE recordings
+		SET error_code = ${errorCode}, state = 'review',
+		    transcript = previous_transcript, heard_by = previous_by,
+		    previous_transcript = NULL, previous_by = NULL, wanted_model = NULL, token = NULL, lease_until = NULL,
+		    updated_at = UTC_TIMESTAMP(3)
+		WHERE previous_transcript IS NOT NULL AND ${where}`);
+	return affected(result) > 0;
+}
+
+/** Why a text is empty, when nobody emptied it. */
+const orNoSpeech = (code: string | null) => sql`IF(previous_transcript = '', 'no-speech', ${code})`;
+
+/** The person wants their earlier text back before the new one is there. */
+export const keepEarlier = (db: Db, mine: SQL | undefined) =>
+	backToEarlier(
+		db,
+		and(mine, inArray(recordings.state, ['uploaded', 'transcribing'])),
+		orNoSpeech(null)
+	);
+
 /** In characters. What is longer was meant as a note. */
 export const MAX_QUESTION = 4000;
 
@@ -100,7 +138,7 @@ async function completeQuestion(
 	db: Db,
 	job: Job,
 	text: string,
-	took: { seconds: number; transcribeMs: number | null }
+	took: { seconds: number; transcribeMs: number | null; heardBy: SpeechModel | null }
 ): Promise<boolean> {
 	return db.transaction(async (tx) => {
 		const [mine] = await tx.select().from(recordings).where(held(job)).for('update');
@@ -132,10 +170,11 @@ async function completeQuestion(
 export async function complete(
 	db: Db,
 	job: Job,
-	heard: { text: string; language: string | null; seconds: number },
+	heard: { text: string; language: string | null; seconds: number; model?: SpeechModel | null },
 	tookMs: number | null = null
 ): Promise<boolean> {
 	const { text, cut } = fitTranscript(heard.text);
+	const heardBy = heard.model ?? null;
 	if (job.purpose === 'question') {
 		const question = text.trim();
 		if (!question) {
@@ -144,17 +183,21 @@ export async function complete(
 		}
 		if ([...question].length <= MAX_QUESTION) {
 			const seconds = heard.seconds || job.seconds;
-			return completeQuestion(db, job, question, { seconds, transcribeMs: tookMs });
+			return completeQuestion(db, job, question, { seconds, transcribeMs: tookMs, heardBy });
 		}
 		// too much to throw any of it away: the person decides at the review
 	}
+	if (!text && (await backToEarlier(db, held(job), orNoSpeech('again-silent')))) return true;
 	const result = await db
 		.update(recordings)
 		.set({
 			state: 'review',
 			purpose: 'note',
 			transcript: text,
-			language: heard.language,
+			// not every model tells; it is the same recording, so what is known stays true
+			language: heard.language ?? sql`${recordings.language}`,
+			heardBy,
+			wantedModel: null,
 			seconds: heard.seconds || job.seconds,
 			transcribeMs: tookMs,
 			errorCode: cut ? 'cut' : text ? null : 'no-speech',
@@ -169,6 +212,7 @@ export async function complete(
 /** The attempt failed. `permanent`: trying the same audio again cannot help. */
 export async function fail(db: Db, job: Job, errorCode: string, permanent = false) {
 	const over = permanent || job.attempts >= MAX_ATTEMPTS;
+	if (over && (await backToEarlier(db, held(job), errorCode))) return;
 	await db
 		.update(recordings)
 		.set({
@@ -198,6 +242,13 @@ export async function release(db: Db, job: Job, delaySeconds = 0, errorCode: str
 
 /** Jobs whose attempts are spent and whose lease ran out (the worker died every time). */
 export async function closeExhausted(db: Db) {
+	// also one that a transcriber older than "Transcribe again" gave up, during an update
+	await backToEarlier(
+		db,
+		sql`state IN ('uploaded', 'transcribing', 'failed') AND (state = 'failed' OR (
+			attempts >= ${MAX_ATTEMPTS} AND (lease_until IS NULL OR lease_until <= UTC_TIMESTAMP(3))))`,
+		sql`COALESCE(error_code, 'stopped')`
+	);
 	await db.execute(sql`
 		UPDATE recordings
 		SET state = 'failed', error_code = COALESCE(error_code, 'stopped'), token = NULL,
@@ -224,7 +275,7 @@ async function adoptQuestions(db: Db) {
 			const asked = text && [...text].length <= MAX_QUESTION;
 			await tx
 				.update(recordings)
-				.set(asked ? { state: 'discarded', transcript: null } : { purpose: 'note' })
+				.set(asked ? { state: 'discarded', ...noText } : { purpose: 'note' })
 				.where(eq(recordings.id, id));
 			if (!asked) return;
 			await tx.insert(questions).values({
@@ -245,12 +296,22 @@ async function adoptQuestions(db: Db) {
  */
 export async function cleanUp(db: Db, dir: string) {
 	await adoptQuestions(db);
+	// left by a web app older than "Transcribe again" that approved or discarded, during an update
+	const over = inArray(recordings.state, ['approved', 'discarded']);
+	const left = await db
+		.select({ id: recordings.id })
+		.from(recordings)
+		.where(and(over, isNotNull(recordings.previousTranscript)));
+	for (const { id } of left) {
+		await db
+			.update(recordings)
+			.set({ previousTranscript: null, previousBy: null })
+			.where(and(over, eq(recordings.id, id)));
+	}
 	const rows = await db
 		.select({ id: recordings.id, file: recordings.audioFile })
 		.from(recordings)
-		.where(
-			and(inArray(recordings.state, ['approved', 'discarded']), isNotNull(recordings.audioFile))
-		)
+		.where(and(over, isNotNull(recordings.audioFile)))
 		.limit(100);
 	for (const row of rows) {
 		await removeAudio(dir, row.file!);

@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `speech_model` varchar(16) DEFAULT 'whisper' NOT NULL;

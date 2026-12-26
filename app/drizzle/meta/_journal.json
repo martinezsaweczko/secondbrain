@@ -127,6 +127,20 @@
       "when": 1798280295653,
       "tag": "0017_run_recording_key",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1798299574811,
+      "tag": "0018_speech_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1798299576077,
+      "tag": "0019_recording_models",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 /** The history as the pages receive it: dates as text, and one entry by its id. */
 import { eq } from 'drizzle-orm';
 import type { Period } from '../../history.ts';
+import { knownModel, type SpeechModel } from '../../speech.ts';
 import type { CurrentUser } from '../../types.ts';
 import { config } from '../config.ts';
 import type { Db } from '../db/index.ts';
@@ -10,6 +11,7 @@ import { obsidianLink, ownsVault } from '../notes/view.ts';
 import { get as getQuestion } from '../questions/repo.ts';
 import { questionView } from '../questions/view.ts';
 import { get as getRecording } from '../recordings/repo.ts';
+import { modelOf } from '../recordings/view.ts';
 import { list, type Entry } from './repo.ts';
 
 export const MAX_FIND = 200;
@@ -28,6 +30,14 @@ export async function periodOf(db: Db, userId: number): Promise<Period> {
 		.from(users)
 		.where(eq(users.id, userId));
 	return row.months as Period;
+}
+
+export async function speechModelOf(db: Db, userId: number): Promise<SpeechModel> {
+	const [row] = await db
+		.select({ model: users.speechModel })
+		.from(users)
+		.where(eq(users.id, userId));
+	return knownModel(row.model);
 }
 
 /** One entry, or null. `elsewhere` is the page of something that is not finished. */
@@ -60,6 +70,7 @@ export async function entryOf(db: Db, user: CurrentUser, id: string) {
 			seconds: row.seconds,
 			transcript: row.transcript ?? '',
 			language: row.language,
+			heardBy: modelOf(row.heardBy),
 			/** As the list calls it, if its notes gave it a name. */
 			title: found?.notes[0]?.title ?? null,
 			undone: job === 'undone',

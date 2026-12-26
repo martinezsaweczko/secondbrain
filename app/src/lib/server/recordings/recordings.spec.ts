@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { MAX_PENDING, MAX_TRANSCRIPT } from '../../recording.ts';
 import { recordings, users } from '../db/schema.ts';
 import { createTestDb, type TestDb } from '../db/test-db.ts';
+import { askInstead } from '../questions/repo.ts';
 import { heard, startFakeWhisper, type FakeWhisper } from './fake-whisper.ts';
 import { audioPath, receive, removeAudio, sniff, sweepOrphans } from './files.ts';
 import * as queue from './queue.ts';
@@ -43,6 +44,8 @@ beforeEach(async () => {
 	whisper.reply = heard('hola');
 	whisper.up = true;
 	whisper.requests = [];
+	whisper.models = [];
+	whisper.knowsModels = true;
 	await t.db.delete(users);
 	for (const name of ['ana', 'bea']) {
 		await t.db.insert(users).values({
@@ -774,6 +777,380 @@ describe('no audio is left behind', () => {
 		await pending.keep();
 		const info = await stat(audioPath(dir, pending.file));
 		expect(Date.now() - info.mtimeMs).toBeLessThan(60_000);
+	});
+});
+
+describe('speech models', () => {
+	const setting = (userId: number, speechModel: string) =>
+		t.db.update(users).set({ speechModel }).where(eq(users.id, userId));
+	/** One turn of the transcriber. */
+	const turn = async () => {
+		const job = (await queue.claim(t.db))!;
+		await run(job, options());
+		return row(job.id);
+	};
+	const shown = async (id: string, text?: string) => {
+		const r = await row(id);
+		return { text: text ?? r.transcript ?? '', version: +r.updatedAt };
+	};
+	const again = async (id: string, text?: string) =>
+		repo.transcribeAgain(t.db, ana, id, await shown(id, text));
+	const swap = async (id: string, text?: string) =>
+		repo.swapTexts(t.db, ana, id, await shown(id, text));
+	/** Transcribed by Whisper as "hola", waiting for review. */
+	const first = async () => {
+		const id = await upload(ana);
+		await turn();
+		whisper.models = [];
+		return id;
+	};
+	/** What the review shows once there are two texts. */
+	const both = async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		whisper.reply = heard('ola');
+		await turn();
+		return id;
+	};
+	const restored = {
+		state: 'review',
+		transcript: 'hola, corrected',
+		heardBy: 'whisper',
+		previousTranscript: null,
+		previousBy: null,
+		wantedModel: null,
+		token: null,
+		leaseUntil: null
+	};
+
+	it('uses the one each person chose, and keeps which one it was', async () => {
+		await upload(ana);
+		expect(await turn()).toMatchObject({ heardBy: 'whisper', language: 'es' });
+		await setting(ana, 'parakeet');
+		await upload(ana);
+		expect(await turn()).toMatchObject({ heardBy: 'parakeet', language: null });
+		await upload(bea);
+		await turn();
+		// from a version that knew more models
+		await setting(bea, 'next');
+		await upload(bea);
+		await turn();
+		expect(whisper.models).toEqual(['whisper', 'parakeet', 'whisper', 'whisper']);
+	});
+
+	it('applies to spoken questions too', async () => {
+		await setting(ana, 'parakeet');
+		const id = await upload(ana);
+		await t.db.update(recordings).set({ purpose: 'question' }).where(eq(recordings.id, id));
+		expect(await turn()).toMatchObject({ state: 'discarded', heardBy: 'parakeet' });
+		expect(whisper.models).toEqual(['parakeet']);
+	});
+
+	it('names none when the service does not say, or says something unknown', async () => {
+		whisper.knowsModels = false;
+		await setting(ana, 'parakeet');
+		await upload(ana);
+		expect(await turn()).toMatchObject({ state: 'review', transcript: 'hola', heardBy: null });
+		await upload(ana);
+		whisper.reply = { status: 200, body: { text: 'x', model: 'next' } };
+		expect(await turn()).toMatchObject({ state: 'review', heardBy: null });
+	});
+
+	it('has the other one listen, and keeps the corrected text beside the new one', async () => {
+		const id = await first();
+		expect(await again(id, 'hola, corrected')).toBe('ok');
+		expect(await row(id)).toMatchObject({
+			state: 'uploaded',
+			attempts: 0,
+			errorCode: null,
+			transcript: 'hola, corrected',
+			previousTranscript: 'hola, corrected',
+			previousBy: 'whisper',
+			wantedModel: 'parakeet'
+		});
+		// the person's setting has no say in it
+		await setting(ana, 'whisper');
+		whisper.reply = heard('ola');
+		expect(await turn()).toMatchObject({
+			state: 'review',
+			transcript: 'ola',
+			heardBy: 'parakeet',
+			previousTranscript: 'hola, corrected',
+			previousBy: 'whisper',
+			wantedModel: null,
+			// said by Whisper; Parakeet does not tell
+			language: 'es',
+			errorCode: null
+		});
+		expect(whisper.models).toEqual(['parakeet']);
+		// both have been heard now
+		expect(await again(id)).toBe('state');
+		expect(await hasAudio(id)).toBe(true);
+	});
+
+	it('goes from Parakeet to Whisper, and from an unnamed one to Parakeet', async () => {
+		await setting(ana, 'parakeet');
+		const id = await first();
+		await again(id);
+		expect((await row(id)).wantedModel).toBe('whisper');
+		await turn();
+		whisper.knowsModels = false;
+		const old = await first();
+		await again(old);
+		expect((await row(old)).wantedModel).toBe('parakeet');
+	});
+
+	it('does it once when pressed twice, one after the other or at once', async () => {
+		const id = await first();
+		const page = await shown(id, 'hola, corrected');
+		const press = () => repo.transcribeAgain(t.db, ana, id, page);
+		expect(await Promise.all([press(), press()])).toEqual(['ok', 'ok']);
+		expect(await press()).toBe('ok');
+		expect(await row(id)).toMatchObject({ state: 'uploaded', previousTranscript: page.text });
+		whisper.reply = heard('ola');
+		await turn();
+		// a tap that arrives only now does not bring the old text back over the new one
+		await press();
+		expect(await row(id)).toMatchObject({ state: 'review', transcript: 'ola' });
+		expect(whisper.models).toEqual(['parakeet']);
+	});
+
+	it('is refused where it could lose something', async () => {
+		const id = await first();
+		const page = await shown(id);
+		// someone else, an id that is none, and a page that shows an older text
+		expect(await repo.transcribeAgain(t.db, bea, id, page)).toBe('missing');
+		expect(await repo.transcribeAgain(t.db, ana, 'nonsense', page)).toBe('missing');
+		const older = { ...page, version: page.version - 1 };
+		expect(await repo.transcribeAgain(t.db, ana, id, older)).toBe('state');
+		expect(await swap(id)).toBe('state');
+		// a question, and one whose audio is gone
+		const change = (set: object) => t.db.update(recordings).set(set).where(eq(recordings.id, id));
+		await change({ purpose: 'question' });
+		expect(await again(id)).toBe('state');
+		const { audioFile } = await row(id);
+		await change({ purpose: 'note', audioFile: null });
+		expect(await again(id)).toBe('state');
+		await change({ audioFile });
+		for (const state of ['uploaded', 'transcribing', 'failed', 'approved'] as const) {
+			await change({ state });
+			expect(await again(id)).toBe('state');
+			expect(await swap(id)).toBe('state');
+		}
+		await change({ state: 'discarded' });
+		expect(await again(id)).toBe('missing');
+		expect(await row(id)).toMatchObject({ transcript: 'hola', previousTranscript: null });
+	});
+
+	it('and approving in another tab: whichever is first, no text is lost', async () => {
+		const id = await first();
+		const page = await shown(id);
+		const results = await Promise.all([
+			repo.transcribeAgain(t.db, ana, id, page),
+			repo.approve(t.db, dir, ana, id, 'approved text')
+		]);
+		expect(results.sort()).toEqual(['ok', 'state']);
+		const after = await row(id);
+		expect([after.state, after.transcript]).toEqual(
+			after.state === 'approved' ? ['approved', 'approved text'] : ['uploaded', 'hola']
+		);
+	});
+
+	it('counts for the limit of what one person has waiting', async () => {
+		const id = await first();
+		await t.db.insert(recordings).values(
+			Array.from({ length: MAX_PENDING }, () => ({
+				id: randomUUID(),
+				userId: ana,
+				clientId: randomUUID(),
+				state: 'failed' as const,
+				recordedAt: new Date(),
+				createdAt: new Date(),
+				updatedAt: new Date()
+			}))
+		);
+		await expect(again(id)).rejects.toMatchObject({ reason: 'too-many' });
+		expect(await row(id)).toMatchObject({ state: 'review', transcript: 'hola' });
+	});
+
+	it('never stores an empty box over words, but may start from silence', async () => {
+		const id = await first();
+		await again(id, '');
+		expect((await row(id)).previousTranscript).toBe('hola');
+		await turn();
+		whisper.reply = heard('');
+		const silent = await first();
+		await again(silent);
+		whisper.reply = heard('now I hear it');
+		expect(await turn()).toMatchObject({ transcript: 'now I hear it', previousTranscript: '' });
+		await swap(silent);
+		expect(await row(silent)).toMatchObject({ transcript: '', errorCode: 'no-speech' });
+		await swap(silent);
+		expect(await row(silent)).toMatchObject({ transcript: 'now I hear it', errorCode: null });
+	});
+
+	it('goes back to the earlier text when it finally fails, and says why', async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		whisper.reply = { status: 500 };
+		for (let attempt = 1; attempt < queue.MAX_ATTEMPTS; attempt++) {
+			expect(await turn()).toMatchObject({ state: 'uploaded', errorCode: 'error' });
+			await timePasses(id);
+		}
+		expect(await turn()).toMatchObject({ ...restored, errorCode: 'error' });
+		// at once when trying again cannot help
+		await again(id);
+		whisper.reply = { status: 400 };
+		expect(await turn()).toMatchObject({ ...restored, errorCode: 'rejected' });
+		// and it can be asked for once more
+		await again(id);
+		whisper.reply = heard('ola');
+		expect(await turn()).toMatchObject({ transcript: 'ola', errorCode: null });
+		expect(await hasAudio(id)).toBe(true);
+	});
+
+	it('goes back to the earlier text when the file is not there any more', async () => {
+		const id = await first();
+		await removeAudio(dir, (await row(id)).audioFile!);
+		await again(id, 'hola, corrected');
+		for (let i = 0; i < queue.MAX_ATTEMPTS; i++) {
+			await timePasses(id);
+			await turn();
+		}
+		expect(await row(id)).toMatchObject({
+			...restored,
+			errorCode: 'missing'
+		});
+	});
+
+	it('goes back to the earlier text when the other one hears nothing', async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		whisper.reply = heard(' ');
+		expect(await turn()).toMatchObject({ ...restored, errorCode: 'again-silent' });
+		// neither heard anything
+		const silent = await first();
+		await again(silent);
+		expect(await turn()).toMatchObject({ ...restored, transcript: '', errorCode: 'no-speech' });
+	});
+
+	it('goes back to the earlier text when the worker died on every attempt', async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		for (let i = 0; i < queue.MAX_ATTEMPTS; i++) {
+			await queue.claim(t.db);
+			await queue.closeExhausted(t.db);
+			expect((await row(id)).state).toBe('transcribing');
+			await timePasses(id);
+		}
+		await queue.closeExhausted(t.db);
+		expect(await row(id)).toMatchObject({ ...restored, errorCode: 'stopped' });
+	});
+
+	it('repairs what the versions before it leave during an update', async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		// an older transcriber gives up in its own way
+		await t.db
+			.update(recordings)
+			.set({ state: 'failed', errorCode: 'timeout' })
+			.where(eq(recordings.id, id));
+		const plain = await upload(ana);
+		await t.db.update(recordings).set({ state: 'failed' }).where(eq(recordings.id, plain));
+		await queue.closeExhausted(t.db);
+		expect(await row(id)).toMatchObject({ ...restored, errorCode: 'timeout' });
+		expect((await row(plain)).state).toBe('failed');
+		// an older web app approves and knows of one text only
+		const approved = await both();
+		const review = await both();
+		await t.db.update(recordings).set({ state: 'approved' }).where(eq(recordings.id, approved));
+		await queue.cleanUp(t.db, dir);
+		expect(await row(approved)).toMatchObject({
+			transcript: 'ola',
+			previousTranscript: null,
+			previousBy: null
+		});
+		expect(await row(review)).toMatchObject({ previousTranscript: 'hola, corrected' });
+	});
+
+	it('says when the new text was cut, and keeps the earlier one', async () => {
+		const id = await first();
+		await again(id);
+		whisper.reply = heard('a'.repeat(MAX_TRANSCRIPT + 5));
+		const { transcript, ...rest } = await turn();
+		expect(transcript).toHaveLength(MAX_TRANSCRIPT);
+		expect(rest).toMatchObject({ errorCode: 'cut', previousTranscript: 'hola' });
+	});
+
+	it('switches between the two texts, each with its own corrections', async () => {
+		const id = await both();
+		expect(await swap(id, 'ola, corrected')).toBe('ok');
+		expect(await row(id)).toMatchObject({
+			state: 'review',
+			transcript: 'hola, corrected',
+			heardBy: 'whisper',
+			previousTranscript: 'ola, corrected',
+			previousBy: 'parakeet'
+		});
+		const page = await shown(id, 'hola, corrected twice');
+		expect(await repo.swapTexts(t.db, bea, id, page)).toBe('missing');
+		const press = () => repo.swapTexts(t.db, ana, id, page);
+		// pressed twice: once
+		expect(await Promise.all([press(), press()])).toEqual(['ok', 'ok']);
+		expect(await row(id)).toMatchObject({
+			transcript: 'ola, corrected',
+			heardBy: 'parakeet',
+			previousTranscript: 'hola, corrected twice',
+			previousBy: 'whisper'
+		});
+		// a page left open, with other changes: neither text is touched
+		expect(await repo.swapTexts(t.db, ana, id, { ...page, text: 'other' })).toBe('state');
+		expect(await row(id)).toMatchObject({ transcript: 'ola, corrected' });
+		expect(whisper.models).toEqual(['parakeet']);
+	});
+
+	it('gives the earlier text back when asked to stop, and ignores a late result', async () => {
+		const id = await first();
+		expect(await repo.stopAgain(t.db, ana, id)).toBe('ok');
+		await again(id, 'hola, corrected');
+		const job = (await queue.claim(t.db))!;
+		expect(await repo.stopAgain(t.db, bea, id)).toBe('missing');
+		expect(await repo.stopAgain(t.db, ana, id)).toBe('ok');
+		expect(await queue.complete(t.db, job, { text: 'late', language: null, seconds: 1 })).toBe(
+			false
+		);
+		expect(await row(id)).toMatchObject({ ...restored, errorCode: null });
+		// one that has no earlier text goes on
+		const plain = await upload(ana);
+		expect(await repo.stopAgain(t.db, ana, plain)).toBe('state');
+		expect((await row(plain)).state).toBe('uploaded');
+	});
+
+	it('leaves only the approved text, and nothing of a discarded one', async () => {
+		const gone = { previousTranscript: null, previousBy: null };
+		const id = await both();
+		await repo.approve(t.db, dir, ana, id, 'final');
+		expect(await row(id)).toMatchObject({ ...gone, transcript: 'final', heardBy: 'parakeet' });
+		const other = await both();
+		await repo.discard(t.db, dir, ana, other);
+		expect(await row(other)).toMatchObject({ ...gone, transcript: null });
+		// while the other model is at it
+		const busy = await first();
+		await again(busy);
+		await queue.claim(t.db);
+		await repo.discard(t.db, dir, ana, busy);
+		expect(await row(busy)).toMatchObject({ ...gone, state: 'discarded', transcript: null });
+		const asked = await both();
+		await askInstead(t.db, ana, asked, 'a question', null);
+		expect(await row(asked)).toMatchObject({ ...gone, state: 'discarded', transcript: null });
+	});
+
+	it('stays in the list under its text while it is transcribed again', async () => {
+		const id = await first();
+		await again(id, 'hola, corrected');
+		expect(await repo.list(t.db, ana)).toMatchObject([
+			{ id, state: 'uploaded', title: 'hola, corrected' }
+		]);
 	});
 });
 

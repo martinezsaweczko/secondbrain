@@ -48,6 +48,7 @@
 
 {#snippet said()}
 	<div class="said" lang={open.language}>{open.transcript}</div>
+	{#if open.heardBy}<p class="soft small mt-2">{strings.speech.by(open.heardBy)}</p>{/if}
 {/snippet}
 
 {#snippet create(label: string)}

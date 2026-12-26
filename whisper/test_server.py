@@ -16,6 +16,7 @@ import uvicorn
 from fastapi import HTTPException
 from faster_whisper.feature_extractor import FeatureExtractor
 
+import parakeet
 import server
 
 
@@ -46,6 +47,11 @@ def webm(seconds: int, claimed: float) -> bytes:
     return bytes(data)
 
 
+def ask_for(name):
+    upload = SimpleNamespace(file=io.BytesIO(wav(1)))
+    return server.create_transcription(upload, None, None, name)
+
+
 class Decoding(unittest.TestCase):
     def test_reads_up_to_the_limit(self):
         self.assertEqual(len(server.decode(wav(10), 10)), 10 * server.SAMPLE_RATE)
@@ -64,7 +70,7 @@ class Decoding(unittest.TestCase):
         with mock.patch.object(server, "MAX_AUDIO_MINUTES", 1):
             with mock.patch.object(server, "transcribe") as transcribe:
                 with self.assertRaises(HTTPException) as refused:
-                    server.create_transcription(upload, None, None)
+                    server.create_transcription(upload, None, None, None)
         self.assertEqual(refused.exception.status_code, 400)
         self.assertEqual(refused.exception.detail["code"], "too_long")
         transcribe.assert_not_called()
@@ -76,7 +82,7 @@ class OneAtATime(unittest.TestCase):
 
         def ask():
             try:
-                server.create_transcription(SimpleNamespace(file=io.BytesIO(wav(1))), None, None)
+                ask_for(None)
             except HTTPException as refused:
                 statuses.append(refused.status_code)
 
@@ -109,7 +115,7 @@ class OneAtATime(unittest.TestCase):
             + wav(1)
             + b"\r\n--b--\r\n"
         )
-        with mock.patch.object(server, "model", model):
+        with mock.patch.multiple(server, model=model, loaded="whisper"):
             thread.start()
             try:
                 with socket.create_connection(listener.getsockname()) as client:
@@ -128,6 +134,62 @@ class OneAtATime(unittest.TestCase):
                 hung_up.set()
                 web.should_exit = True
                 thread.join(10)
+
+
+class Models(unittest.TestCase):
+    def setUp(self):
+        self.loads = []
+
+        def loader(name):
+            def load(*_):
+                self.assertIsNone(server.model, "the old model must be gone first")
+                self.loads.append(name)
+                return SimpleNamespace(name=name)
+
+            return load
+
+        for patch in (
+            mock.patch.multiple(
+                server, model=None, loaded=None, load_model=loader("whisper"),
+                transcribe=lambda ready, *_: (ready.name, None),
+            ),
+            mock.patch.object(server.parakeet, "Parakeet", loader("parakeet")),
+        ):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_loads_what_is_asked_for_and_only_when_it_changes(self):
+        for name, used in ((None, "whisper"), ("whisper", "whisper"), ("parakeet", "parakeet"),
+                           ("parakeet", "parakeet"), (None, "whisper")):
+            answer = ask_for(name)
+            self.assertEqual((answer["text"], answer["model"]), (used, used))
+        self.assertEqual(self.loads, ["whisper", "parakeet", "whisper"])
+
+    def test_refuses_an_unknown_model(self):
+        with self.assertRaises(HTTPException) as refused:
+            ask_for("../../etc")
+        self.assertEqual((refused.exception.status_code, self.loads), (400, []))
+
+    def test_a_model_that_does_not_load_blocks_nothing_else(self):
+        ask_for("whisper")
+        with mock.patch.object(server.parakeet, "Parakeet", side_effect=OSError("no network")):
+            with self.assertRaises(HTTPException) as refused:
+                ask_for("parakeet")
+        self.assertEqual(refused.exception.status_code, 503)
+        self.assertEqual(ask_for("whisper")["model"], "whisper")
+
+
+class ParakeetPieces(unittest.TestCase):
+    def test_joins_the_pieces_and_stops_between_them(self):
+        heard = parakeet.Parakeet.__new__(parakeet.Parakeet)
+        heard._asr = SimpleNamespace(recognize=mock.Mock(side_effect=[" Hola.", "", "Hello. "]))
+        cuts = [{"start": 0, "end": 9}, {"start": 9, "end": 12}, {"start": 12, "end": 20}]
+        with mock.patch.object(parakeet, "get_speech_timestamps", return_value=cuts):
+            self.assertEqual(server.transcribe(heard, np.zeros(20)), ("Hola. Hello.", None))
+            heard._asr.recognize = mock.Mock(return_value="x")
+            with self.assertRaises(server.Abandoned):
+                server.transcribe(heard, np.zeros(20), abandoned=lambda: True)
+        heard._asr.recognize.assert_called_once()
 
 
 class BlockedFeatures(unittest.TestCase):

@@ -55,6 +55,7 @@ export async function run(job: queue.Job, options: WorkerOptions): Promise<'unav
 		const heard = await transcribe(
 			options.whisperUrl,
 			file,
+			job.model,
 			job.seconds,
 			AbortSignal.any([signal, lost.signal]),
 			(options.maxMinutes ?? DEFAULT_MAX_MINUTES) * 60

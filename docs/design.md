@@ -57,13 +57,24 @@ Required by the user: an admin panel with a button to allow or block each person
 ## Save flow
 
 1. **Record:** one screen with a big button, a timer and recent recordings. Audio stays on the phone until the upload succeeds.
-2. **Transcribe:** Whisper turns the audio into text. The user can correct it before sending it on.
+2. **Transcribe:** the speech model the person chose turns the audio into text. The user can correct it before sending it on, or have the other model transcribe it too and compare.
 3. **Write notes:** Claude uses the vault's skills plus a new `voice-to-notes` skill to choose a template, tags and links.
 4. **Review:** the app shows which notes were created, with undo.
 
 Recording states: `uploaded -> transcribing -> review -> approved`, or `failed`. Notes of an approved text have their own: `queued -> writing -> done / failed`, then `undoing -> undone`.
 
 The queues are MySQL tables. Transcription runs in a `transcriber` process: the app's own image with a different start command, because it does not need the vault. Notes have a table of their own, `note_jobs`, and the `worker` image. A job row exists only when the vault's owner pressed "Create notes", so texts approved earlier, and other people's, are never picked up.
+
+### Speech models
+
+Asked for by the user on 2026-12-26. Two models: Fast (`parakeet`) and Whisper (`whisper`, the default). Each person chooses in Settings; spoken questions use the same choice.
+
+- The transcriber sends the id in the `model` field, before the file. The service answers with the model it used, which is kept in `recordings.heard_by` and shown with the text. A service from before the choice sends none: then no name is shown.
+- **Transcribe again**, on the review screen while the audio is there, queues the recording for the other model (`wanted_model`). The text on the screen, with its corrections, is kept in `previous_transcript` and `previous_by`. It counts for the limit of 50 waiting recordings.
+- With two texts the review switches between them at once, each with its own corrections. It does not offer a third transcription.
+- If the second attempt finally fails or hears nothing, the recording returns to the review with the earlier text and says why. It never becomes `failed`. The person can also stop it and take the earlier text back, which matters while the speech service is down.
+- A decision carries the version of the text it was made on (`updated_at`). A second tap does nothing, and an old tab is refused without losing what was typed in it.
+- Approving keeps only the approved text. Discarding and deleting from History erase both.
 
 ## Containers (proposed)
 
@@ -198,7 +209,7 @@ Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes
 
 ## Whisper on CPU
 
-Built in `whisper/`; see `whisper/README.md` for usage and results. The model is `large-v3-turbo` with int8 quantisation: it was the only one tested that kept both languages in a mixed recording. It needs about 2.1 GB of memory. Still to do: run the benchmark on an N150 node with the user's own voice. Limit the pod's CPU so it does not starve other workloads. The service follows OpenAI's transcription API, so a hosted provider can replace it.
+Built in `whisper/`; see `whisper/README.md` for usage and results. There are two models, one in memory at a time, and each request names one. `whisper` is `large-v3-turbo` with int8 quantisation. `parakeet` is Parakeet v3, about six times faster; it writes one language per piece of audio, so recordings are cut at their pauses. In a harder test on 2026-12-26 Whisper left out whole sentences, which is why the other one is offered. It needs about 2.1 GB of memory. Still to do: run the benchmark on an N150 node with the user's own voice. Limit the pod's CPU so it does not starve other workloads. The service follows OpenAI's transcription API, so a hosted provider can replace it.
 
 ## Safeguards (proposed)
 
@@ -258,6 +269,7 @@ Built on 2026-12-26. With `METRICS_PORT` set, the web app answers `GET /metrics`
 - Only counts, times, states and cost. Never a text, title, file name, folder, email or id.
 - The port has no sign-in. The public route must only ever go to the app's normal port.
 - Sums cover the last 24 hours and are gauges, because rows can be deleted.
-- How long Whisper took is kept in `recordings.transcribe_ms`. Recordings from before v0.6.0 have none.
+- A recording that is transcribed again counts as waiting since its last change, not since its upload.
+- How long the transcription took is kept in `recordings.transcribe_ms`. Recordings from before v0.6.0 have none.
 - The Grafana dashboard, the scrape and the alert rules are in the Flux repository. No alert is sent to anyone yet: Alertmanager is off there.
 - Traces are left for later: little use with one person.

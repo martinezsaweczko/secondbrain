@@ -13,6 +13,7 @@ from pathlib import Path
 
 from faster_whisper import decode_audio
 
+from parakeet import Parakeet
 from server import SAMPLE_RATE, load_model, transcribe
 
 AUDIO = {".wav", ".mp3", ".m4a", ".mp4", ".webm", ".ogg", ".opus", ".flac", ".aac"}
@@ -34,7 +35,7 @@ def word_error_rate(expected: str, actual: str) -> float:
 
 def run(name: str, threads: int, files: list[Path]) -> None:
     started = time.perf_counter()
-    whisper = load_model(name, threads)
+    whisper = Parakeet(threads) if name == "parakeet" else load_model(name, threads)
     print(f"\n## {name} (ready in {time.perf_counter() - started:.1f}s, including any download)")
     total_audio = total_time = 0.0
     for path in files:
@@ -62,7 +63,7 @@ def run(name: str, threads: int, files: list[Path]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
-    parser.add_argument("--models", default="small,medium,large-v3-turbo")
+    parser.add_argument("--models", default="parakeet,large-v3-turbo")
     parser.add_argument("--threads", type=int, default=4, help="an N150 has 4 cores")
     args = parser.parse_args()
 

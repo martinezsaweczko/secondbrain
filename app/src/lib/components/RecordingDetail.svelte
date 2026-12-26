@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { draftOf, dropDraft, keepDraft } from '#lib/client/drafts.ts';
 	import { duration } from '#lib/recording.ts';
 	import type { Detail } from '#lib/server/recordings/view.ts';
+	import { otherModel } from '#lib/speech.ts';
 	import { strings } from '#lib/strings.ts';
 	import Confirm from './Confirm.svelte';
 	import Icon from './Icon.svelte';
@@ -23,13 +24,33 @@
 	const href = $derived(resolve('/(save)/r/[id]', { id: open.id }));
 	const audio = $derived(resolve('/api/recordings/[id]/audio', { id: open.id }));
 
-	let text = $state(untrack(() => draftOf(open.id) ?? open.transcript));
+	const stored = () => ({ text: open.transcript, version: open.version });
+	const shown = untrack(() => draftOf(open.id) ?? stored());
+	let text = $state(shown.text);
+	/** Of what the text was typed over. The server refuses a decision about anything older. */
+	let version = $state(shown.version);
+	/** Another text is stored by now, and these are changes to the one before. */
+	const stale = $derived(version !== open.version);
+	const showStored = () => ({ text, version } = stored());
+
+	// a new text takes the place of the old one, but never of unsaved changes
+	$effect.pre(() => {
+		void open.version;
+		untrack(() => {
+			if (!draftOf(open.id)) showStored();
+		});
+	});
+	// what was typed before the page came to life is in the box, but no input event told of it
+	onMount(() => {
+		keepDraft(open.id, text, open.transcript, version);
+		if (!draftOf(open.id)) showStored();
+	});
 	let problem = $state('');
 	let sending = $state(false);
 	let confirming = $state(false);
 
 	/** Stays on the screen, text and all, when the request does not get through. */
-	const send: SubmitFunction = ({ formData, action }) => {
+	const send: SubmitFunction = ({ formData, action, submitter }) => {
 		// so that "tomorrow" in the text is this person's tomorrow
 		formData.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 		sending = true;
@@ -41,11 +62,17 @@
 			if (result.type === 'error') problem = strings.review.offline;
 			else if (result.type === 'failure') problem = String(result.data?.message ?? '');
 			else {
-				dropDraft(id);
+				// the server has the text now, changes and all; only "back" did not send it
+				if (action.search !== '?/back') dropDraft(id);
 				// asked instead: this page is gone, so Back must not lead to it
 				if (action.search === '?/ask' && result.type === 'redirect') {
 					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's address
 					await goto(result.location, { replaceState: !home });
+				} else if (action.search === '?/swap') {
+					// the same screen with the other text: the focus stays on the switch
+					await invalidateAll();
+					await tick();
+					submitter?.focus({ preventScroll: true });
 				} else await update();
 			}
 		};
@@ -69,6 +96,10 @@
 	} as const;
 	const reason = $derived(
 		strings.failed.reasons[REASONS[open.errorCode as keyof typeof REASONS] ?? 'other']
+	);
+	/** The other codes a review can have say something about the text on the screen. */
+	const againFailed = $derived(
+		open.errorCode !== null && !['no-speech', 'cut', 'again-silent'].includes(open.errorCode)
 	);
 </script>
 
@@ -104,11 +135,55 @@
 		{@render heading(strings.review.title)}
 		{#if page.url.searchParams.has('long')}<p role="status">{strings.review.wasLong}</p>{/if}
 		{#if open.hasAudio}<Player src={audio} levels={open.levels} seconds={open.seconds} />{/if}
-		{#if open.errorCode === 'no-speech'}<p>{strings.review.noSpeech}</p>{/if}
-		{#if open.errorCode === 'cut'}
+		{#if open.errorCode === 'again-silent'}
+			<p class="font-semibold" role="status">{strings.review.againSilent}</p>
+		{:else if againFailed}
+			<p class="font-semibold" role="status">{strings.review.againFailed(reason)}</p>
+		{/if}
+		{#if open.errorCode === 'no-speech' || (againFailed && !open.transcript)}
+			<p>{strings.review.noSpeech}</p>
+		{/if}
+		{#if open.errorCode === 'cut' || open.cut}
 			<p class="font-semibold text-error">{strings.review.cut}</p>
 		{/if}
 		{@render trouble()}
+		<input type="hidden" name="version" form="save" value={version} />
+		{#if stale}
+			<p role="status">
+				{strings.review.stale}
+				<button
+					type="button"
+					class="textbtn"
+					onclick={() => {
+						dropDraft(open.id);
+						showStored();
+					}}>{strings.review.showStored}</button
+				>
+			</p>
+		{:else if open.heardBy || open.other || open.hasAudio}
+			<div class="model">
+				<p class="small soft" role="status">
+					{#if open.heardBy}{strings.speech.by(open.heardBy)}{/if}
+				</p>
+				{#if open.other}
+					<button
+						type="submit"
+						class="textbtn small"
+						form="save"
+						formaction="{href}?/swap"
+						disabled={sending}>{strings.review.showOther(open.other.heardBy)}</button
+					>
+				{:else if open.hasAudio}
+					<button
+						type="submit"
+						class="textbtn small"
+						form="save"
+						formaction="{href}?/again"
+						disabled={sending}>{strings.review.again(otherModel(open.heardBy))}</button
+					>
+				{/if}
+			</div>
+		{/if}
 		<label class="sr-only" for="transcript">{strings.review.label}</label>
 		<textarea
 			class="edit"
@@ -117,8 +192,9 @@
 			form="save"
 			autocomplete="off"
 			lang={open.language}
+			readonly={sending}
 			bind:value={text}
-			oninput={() => keepDraft(open.id, text, open.transcript)}></textarea>
+			oninput={() => keepDraft(open.id, text, open.transcript, version)}></textarea>
 		{#if open.notes.owner}
 			<p class="small">
 				{strings.review.meantToAsk}
@@ -180,7 +256,7 @@
 	{@const t = strings.transcribing}
 	{@const busy = open.state === 'transcribing'}
 	<div class="main">
-		{@render heading(busy ? t.title : t.queuedTitle)}
+		{@render heading(open.other ? t.againTitle : busy ? t.title : t.queuedTitle)}
 		<div class="mt-[18px] mb-3.5"><VoicePage levels={open.levels} /></div>
 		<ol class="steps">
 			<li>
@@ -207,7 +283,13 @@
 			</li>
 		</ol>
 		<p class="mt-2.5">{open.errorCode === 'waiting' ? t.serviceDown : t.away}</p>
+		{#if open.other}<p class="mt-2.5">{t.earlierKept}</p>{/if}
 		<div class="mt-4">{@render trouble()}</div>
+		{#if open.other}
+			<form class="mt-2" method="POST" action="{href}?/back" use:enhance={send}>
+				<button type="submit" class="btn" disabled={sending}>{t.backToEarlier}</button>
+			</form>
+		{/if}
 		<div class="mt-2">
 			<button type="button" class="textbtn danger" onclick={() => (confirming = true)}>
 				{strings.review.discard}

@@ -6,6 +6,9 @@ export const now = sql`UTC_TIMESTAMP(3)`;
 export const fromNow = (seconds: number) => sql`TIMESTAMPADD(SECOND, ${seconds}, UTC_TIMESTAMP(3))`;
 export const affected = (result: unknown) => (result as [{ affectedRows: number }])[0].affectedRows;
 
+/** For every update that lets a recording's text go: both texts, or one would stay behind. */
+export const noText = { transcript: null, previousTranscript: null, previousBy: null };
+
 /**
  * Runs it again when MySQL chose it to give way to another transaction. It was undone as a whole,
  * so `run` must be one statement or one transaction.

@@ -52,6 +52,17 @@ describe('from the database', () => {
 		expect(text).not.toContain('last_transcription');
 	});
 
+	it('do not call an old recording late when it is transcribed again', async () => {
+		const waiting = async () =>
+			Number(
+				/oldest_waiting_seconds\{step="transcribe"\} (\d+)/.exec(await databaseMetrics(t.db))![1]
+			);
+		await recording({ state: 'uploaded', createdAt: ago(72), previousTranscript: 'SECRET' });
+		expect(await waiting()).toBeLessThan(60);
+		await recording({ state: 'uploaded', createdAt: ago(2) });
+		expect(await waiting()).toBeGreaterThan(7000);
+	});
+
 	it('counts, adds up the last day, and says nothing about anybody', async () => {
 		const heard = { state: 'approved', seconds: 20, transcribeMs: 12_500 } as const;
 		const first = await recording({ ...heard, startedAt: ago(2) });

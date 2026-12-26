@@ -452,6 +452,46 @@ describe('how long it is kept', () => {
 	});
 });
 
+describe('the speech model', () => {
+	const choose = (who: Person, fields: Record<string, string>, from = '') =>
+		call(who, settings.actions.model, { fields, query: `?/model${from}` });
+	const chosen = async (who: NonNullable<Person>) =>
+		(await t.db.select().from(users).where(eq(users.id, who.id)))[0].speechModel;
+
+	it('is Whisper until one chooses, for oneself only', async () => {
+		expect((await call(ana, settings.load)).data).toMatchObject({ model: 'whisper', notice: null });
+		expect((await choose(ana, { model: 'parakeet' })).to).toBe('/settings?done=model#model');
+		expect([await chosen(ana), await chosen(bea)]).toEqual(['parakeet', 'whisper']);
+		expect((await call(ana, settings.load, { query: '?done=model' })).data).toMatchObject({
+			model: 'parakeet',
+			notice: 'New recordings now use Fast'
+		});
+		expect((await choose(ana, { model: 'whisper' }, '&from=ask')).to).toBe(
+			'/settings?done=model&from=ask#model'
+		);
+		expect(await chosen(ana)).toBe('whisper');
+	});
+
+	it('is one of the two', async () => {
+		for (const fields of [{}, { model: '' }, { model: 'Whisper' }, { model: 'large-v3' }]) {
+			expect(await choose(ana, fields as Record<string, string>)).toMatchObject({
+				status: 400,
+				data: { about: 'model' }
+			});
+		}
+		expect(await chosen(ana)).toBe('whisper');
+		// stored by a version that knew more of them
+		await t.db.update(users).set({ speechModel: 'next' }).where(eq(users.id, ana.id));
+		expect((await call(ana, settings.load)).data).toMatchObject({ model: 'whisper' });
+	});
+
+	it('is named with a past recording, when it is known', async () => {
+		const known = await recording(ana, 0, null, { heardBy: 'parakeet' });
+		expect(await entry(ana, known)).toMatchObject({ heardBy: 'parakeet' });
+		expect(await entry(ana, await recording(ana, 0, null))).toMatchObject({ heardBy: null });
+	});
+});
+
 describe('questions that are not over', () => {
 	it('are on the Ask home, spoken ones that failed too, and only one’s own', async () => {
 		const spoken = (state: 'uploaded' | 'transcribing' | 'failed' | 'discarded', days: number) =>
@@ -492,7 +532,8 @@ it('refuses the signed out and the unapproved, even without the hook', async () 
 	const id = await question(ana, 100);
 	const handlers = [
 		...[layout.load, home.load, one.load, settings.load, askHome.load, open.GET, more.POST],
-		...[one.actions.delete, one.actions.again, settings.actions.keep, settings.actions.clear]
+		...[one.actions.delete, one.actions.again, settings.actions.keep, settings.actions.clear],
+		settings.actions.model
 	];
 	for (const handler of handlers) {
 		const fields = { months: '1', before: String(Date.now()), n: '9' };

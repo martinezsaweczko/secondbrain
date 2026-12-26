@@ -180,11 +180,17 @@ describe('the list', () => {
 
 describe('deleting', () => {
 	it('one recording leaves no text, and only of the person', async () => {
-		const id = await recording();
+		// the second text is there only when an older version approved it, during an update
+		const id = await recording({ previousTranscript: 'La sebolla', previousBy: 'parakeet' });
 		expect(await repo.removeRecording(t.db, bea, id)).toBe('missing');
 		expect(await repo.removeRecording(t.db, ana, id)).toBe('ok');
 		expect(await repo.removeRecording(t.db, ana, id)).toBe('ok');
-		expect(await left(id)).toMatchObject({ state: 'discarded', transcript: null });
+		expect(await left(id)).toMatchObject({
+			state: 'discarded',
+			transcript: null,
+			previousTranscript: null,
+			previousBy: null
+		});
 		expect(await t.db.select().from(notes)).toEqual([]);
 		expect(await t.db.select().from(noteJobs)).toEqual([]);
 	});

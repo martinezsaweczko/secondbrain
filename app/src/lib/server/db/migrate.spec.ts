@@ -105,7 +105,9 @@ describe('migrations', () => {
 				await runMigrations(t.url);
 				const { session_version, ...kept } = before;
 				expect(session_version).toBe(4);
-				expect(await query(t, 'SELECT * FROM users')).toEqual([{ ...kept, history_months: 6 }]);
+				expect(await query(t, 'SELECT * FROM users')).toEqual([
+					{ ...kept, history_months: 6, speech_model: 'whisper' }
+				]);
 				expect(await recorded(t)).toBe(ALL);
 			});
 		} finally {

@@ -7,7 +7,17 @@ import { notesView, ownsVault } from '#lib/server/notes/view.ts';
 import { askInstead, get as getQuestion } from '#lib/server/questions/repo.ts';
 import { requireUser, requireVault } from '#lib/server/recordings/guard.ts';
 import { MAX_QUESTION } from '#lib/server/recordings/queue.ts';
-import { approve, discard, get, retry, type Outcome } from '#lib/server/recordings/repo.ts';
+import {
+	approve,
+	discard,
+	get,
+	Refused,
+	retry,
+	stopAgain,
+	swapTexts,
+	transcribeAgain,
+	type Outcome
+} from '#lib/server/recordings/repo.ts';
 import { detail } from '#lib/server/recordings/view.ts';
 import { strings } from '#lib/strings.ts';
 import { error, fail, redirect } from '@sveltejs/kit';
@@ -41,7 +51,40 @@ const textOf = (form: FormData) =>
 		.replace(/\r\n/g, '\n')
 		.trim();
 
+/** What the review showed, or null for a version that no page can have sent. */
+function shownIn(form: FormData) {
+	const version = form.get('version');
+	if (typeof version !== 'string' || !/^\d{1,15}$/.test(version)) return null;
+	return { text: textOf(form), version: Number(version) };
+}
+
 export const actions: Actions = {
+	/** Has the other model listen too. The text as sent is kept, to compare or to go back to. */
+	again: async ({ request, locals, params }) => {
+		const user = requireUser(locals);
+		const shown = shownIn(await request.formData());
+		if (!shown) return fail(400, { message: strings.review.changed });
+		if (shown.text.length > MAX_TRANSCRIPT) return fail(400, { message: strings.review.tooLong });
+		try {
+			return done(await transcribeAgain(db(), user.id, params.id, shown), here(params.id));
+		} catch (err) {
+			if (err instanceof Refused) return fail(429, { message: strings.review.tooMany });
+			throw err;
+		}
+	},
+	/** Shows the other of the two texts, and keeps this one as sent. */
+	swap: async ({ request, locals, params }) => {
+		const user = requireUser(locals);
+		const shown = shownIn(await request.formData());
+		if (!shown) return fail(400, { message: strings.review.changed });
+		if (shown.text.length > MAX_TRANSCRIPT) return fail(400, { message: strings.review.tooLong });
+		return done(await swapTexts(db(), user.id, params.id, shown), here(params.id));
+	},
+	/** Gives up on the other model's text before it is there. */
+	back: async ({ locals, params }) => {
+		const user = requireUser(locals);
+		return done(await stopAgain(db(), user.id, params.id), here(params.id));
+	},
 	save: async ({ request, locals, params }) => {
 		const user = requireUser(locals);
 		const form = await request.formData();

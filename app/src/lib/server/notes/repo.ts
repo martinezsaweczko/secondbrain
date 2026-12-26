@@ -7,6 +7,7 @@ import { and, eq } from 'drizzle-orm';
 import { UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { noteJobs, recordings, type NoteRow } from '../db/schema.ts';
+import { noText } from '../db/sql.ts';
 import type { Outcome } from '../recordings/repo.ts';
 import { notesOf } from './queue.ts';
 
@@ -106,7 +107,7 @@ export const discardText = (db: Db, userId: number, id: string) =>
 		await tx.delete(noteJobs).where(eq(noteJobs.recordingId, id));
 		await tx
 			.update(recordings)
-			.set({ state: 'discarded', transcript: null, updatedAt: new Date() })
+			.set({ state: 'discarded', ...noText, updatedAt: new Date() })
 			.where(eq(recordings.id, id));
 		return 'ok';
 	});

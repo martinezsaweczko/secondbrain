@@ -1,4 +1,6 @@
 /** Rows as the pages receive them: dates as text, and no paths or lease details. */
+import { MAX_TRANSCRIPT } from '../../recording.ts';
+import { isModel } from '../../speech.ts';
 import type { RecordingRow } from '../db/schema.ts';
 import type { NotesView } from '../notes/view.ts';
 import type { list } from './repo.ts';
@@ -12,6 +14,9 @@ export const item = (row: Awaited<ReturnType<typeof list>>[number], owner: boole
 	approvedAt: row.approvedAt?.toISOString() ?? null
 });
 
+/** Null for one this version does not know, too: there is no name to show. */
+export const modelOf = (value: string | null) => (isModel(value) ? value : null);
+
 export const detail = (row: RecordingRow, notes: NotesView) => ({
 	notes,
 	id: row.id,
@@ -24,7 +29,13 @@ export const detail = (row: RecordingRow, notes: NotesView) => ({
 	transcript: row.transcript ?? '',
 	language: row.language,
 	levels: row.levels ?? '',
-	hasAudio: row.audioFile !== null && row.state !== 'approved'
+	hasAudio: row.audioFile !== null && row.state !== 'approved',
+	/** Changes with every change of the texts, and is sent back with a decision about them. */
+	version: +row.updatedAt,
+	cut: (row.transcript?.length ?? 0) >= MAX_TRANSCRIPT,
+	heardBy: modelOf(row.heardBy),
+	/** The other text: at the review one to switch to, before that one to go back to. */
+	other: row.previousTranscript === null ? null : { heardBy: modelOf(row.previousBy) }
 });
 
 export type Item = ReturnType<typeof item>;

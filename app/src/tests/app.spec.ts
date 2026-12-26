@@ -18,7 +18,7 @@ import {
 	sessionCookieValue,
 	tokenFromCookie
 } from '../lib/server/auth/session.ts';
-import { MAX_PENDING } from '../lib/recording.ts';
+import { MAX_PENDING, MAX_TRANSCRIPT } from '../lib/recording.ts';
 import { closeDb, db } from '../lib/server/db/app.ts';
 import { noteJobs, recordings, sessions, users } from '../lib/server/db/schema.ts';
 import { createTestDb, type TestDb } from '../lib/server/db/test-db.ts';
@@ -744,12 +744,74 @@ describe('recordings', () => {
 			);
 			expect(await as(boss, recordingPage.actions.discard as never, params, {})).toBe(404);
 			expect(await as(boss, recordingPage.actions.retry as never, params, {})).toBe(404);
+			for (const action of ['again', 'swap', 'back'] as const) {
+				const form = { transcript: 'x', version: '1' };
+				expect(await as(boss, recordingPage.actions[action] as never, params, form)).toBe(404);
+			}
 			expect(await as(boss, recordingPage.actions.edit as never, params, {})).toBe(404);
 		}
 		const [kept] = await t.db.select().from(recordings);
 		expect(kept).toMatchObject({ state: 'review', transcript: 'private' });
 		expect(await as(ana, recordingPage.load as never, { id })).toBe(200);
 		expect(await as(ana, audioApi.GET as never, { id })).toBe(200);
+	});
+
+	it('has the other model listen, and switches between the texts, with the edits as sent', async () => {
+		const ana = await person('ana@example.com');
+		const { id } = await send(ana.cookies, ana.id);
+		await t.db.update(recordings).set({ state: 'review', transcript: 'one', heardBy: 'whisper' });
+		const row = async () => (await t.db.select().from(recordings))[0];
+		const press = async (action: 'again' | 'swap' | 'back', transcript: string, version?: string) =>
+			as(
+				ana,
+				recordingPage.actions[action] as never,
+				{ id },
+				{
+					transcript,
+					version: version ?? String(+(await row()).updatedAt)
+				}
+			);
+		for (const wrong of ['', 'x', '-1', '1.5', ' 1', '9'.repeat(16)]) {
+			expect(await press('again', 'mine', wrong)).toBe(400);
+			expect(await press('swap', 'mine', wrong)).toBe(400);
+		}
+		expect(await press('again', 'x'.repeat(MAX_TRANSCRIPT + 1))).toBe(400);
+		expect(await press('again', 'mine', '1')).toBe(409);
+		expect(await row()).toMatchObject({ state: 'review', transcript: 'one' });
+
+		expect(await press('again', 'one,\r\nmine ')).toBe(303);
+		expect(await row()).toMatchObject({ state: 'uploaded', previousTranscript: 'one,\nmine' });
+		expect(await press('back', '')).toBe(303);
+		expect(await row()).toMatchObject({ state: 'review', transcript: 'one,\nmine' });
+
+		await t.db.update(recordings).set({ previousTranscript: 'two', previousBy: 'parakeet' });
+		expect(await press('again', 'x')).toBe(409);
+		expect(await press('swap', 'one more')).toBe(303);
+		expect(await row()).toMatchObject({
+			transcript: 'two',
+			heardBy: 'parakeet',
+			previousTranscript: 'one more',
+			previousBy: 'whisper'
+		});
+	});
+
+	it('answers 429 to "Transcribe again" too when 50 recordings wait', async () => {
+		const ana = await person('ana@example.com');
+		const { id } = await send(ana.cookies, ana.id);
+		const at = new Date();
+		await t.db.update(recordings).set({ state: 'review', transcript: 'one', updatedAt: at });
+		await t.db.insert(recordings).values(
+			Array.from({ length: MAX_PENDING }, () => ({
+				id: randomUUID(),
+				userId: ana.id,
+				clientId: randomUUID(),
+				recordedAt: at,
+				createdAt: at,
+				updatedAt: at
+			}))
+		);
+		const form = { transcript: 'one', version: String(+at) };
+		expect(await as(ana, recordingPage.actions.again as never, { id }, form)).toBe(429);
 	});
 
 	it('starts notes for the owner of the vault only, and an admin is not one', async () => {
@@ -785,6 +847,9 @@ describe('recordings', () => {
 			recordingPage.actions.save,
 			recordingPage.actions.discard,
 			recordingPage.actions.retry,
+			recordingPage.actions.again,
+			recordingPage.actions.swap,
+			recordingPage.actions.back,
 			recordingPage.actions.notes,
 			recordingPage.actions.undo,
 			recordingPage.actions.edit,

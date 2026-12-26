@@ -1,9 +1,10 @@
-"""Speech-to-text service: faster-whisper behind an OpenAI-style transcription endpoint.
+"""Speech-to-text service: Whisper or Parakeet behind an OpenAI-style transcription endpoint.
 
 The path and form fields follow OpenAI's API so a hosted provider can replace this service
 by changing its address.
 """
 
+import ctypes
 import gc
 import io
 import itertools
@@ -22,7 +23,11 @@ from faster_whisper import WhisperModel
 from faster_whisper.audio import _ignore_invalid_frames, pad_or_trim
 from faster_whisper.feature_extractor import FeatureExtractor
 
+import parakeet
+
 MODEL = os.environ.get("WHISPER_MODEL", "large-v3-turbo")
+# What a request can ask for. The first one is loaded at the start.
+MODELS = ("whisper", "parakeet")
 THREADS = int(os.environ.get("WHISPER_THREADS", "4"))
 LANGUAGES = [x.strip() for x in os.environ.get("WHISPER_LANGUAGES", "en,es").split(",") if x.strip()]
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "25")) * 1024 * 1024
@@ -32,7 +37,9 @@ MAX_AUDIO_MINUTES = int(os.environ.get("MAX_AUDIO_MINUTES", "60"))
 MIN_INPUT_RATE = 8000  # below this one decoded frame could resample into gigabytes
 
 log = logging.getLogger("uvicorn.error")
-model: "Whisper | None" = None
+# Only one model is in memory: two would not fit in the pod's limit.
+model: "Whisper | parakeet.Parakeet | None" = None
+loaded: str | None = None
 # One transcription at a time: a second one would only slow both down on a 4-core node.
 busy = threading.Lock()
 
@@ -117,6 +124,23 @@ def load_model(name: str, threads: int) -> Whisper:
     return Whisper(name, device="cpu", compute_type="int8", cpu_threads=threads)
 
 
+def use(name: str):
+    """The model called `name`, in place of the one in memory. Only for the holder of `busy`."""
+    global model, loaded
+    if loaded != name:
+        started = time.perf_counter()
+        model = loaded = None  # first: both together would not fit
+        gc.collect()
+        try:
+            ctypes.CDLL(None).malloc_trim(0)  # hand the memory back before asking for more
+        except AttributeError:
+            pass  # not glibc
+        model = parakeet.Parakeet(THREADS) if name == "parakeet" else load_model(MODEL, THREADS)
+        loaded = name
+        log.info("model %s loaded in %.1fs", name, time.perf_counter() - started)
+    return model
+
+
 class TooLong(Exception):
     pass
 
@@ -156,25 +180,38 @@ def transcribe(
     prompt: str | None = None,
     abandoned=lambda: False,
 ):
-    """Return (text, language). The VAD filter skips silence, where Whisper tends to invent text."""
-    segments, info = whisper.transcribe(
-        audio, language=language, initial_prompt=prompt or None, vad_filter=True
-    )
+    """Return (text, language). The VAD filter skips silence, where Whisper tends to invent text.
+
+    Parakeet takes no language or prompt, and does not say which language it heard.
+    """
+    if isinstance(whisper, parakeet.Parakeet):
+        pieces, heard = whisper.pieces(audio), None
+    else:
+        segments, info = whisper.transcribe(
+            audio, language=language, initial_prompt=prompt or None, vad_filter=True
+        )
+        pieces, heard = (segment.text for segment in segments), info.language
     texts = []
-    # segments are computed as they are asked for, so stopping here stops the work
-    for segment in segments:
-        texts.append(segment.text.strip())
+    # pieces are computed as they are asked for, so stopping here stops the work
+    for piece in pieces:
+        texts.append(piece.strip())
         if abandoned():
             raise Abandoned
-    return " ".join(texts).strip(), info.language
+    return " ".join(filter(None, texts)), heard
+
+
+def fetch_ahead():
+    """Downloads the other model, so that the first person to choose it does not wait for that."""
+    try:
+        parakeet.fetch()
+    except Exception as error:  # asked for again when somebody needs it
+        log.warning("could not download parakeet yet (%s)", type(error).__name__)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global model
-    started = time.perf_counter()
-    model = load_model(MODEL, THREADS)
-    log.info("model %s loaded in %.1fs", MODEL, time.perf_counter() - started)
+    use(MODELS[0])
+    threading.Thread(target=fetch_ahead, daemon=True).start()
     yield
 
 
@@ -183,7 +220,7 @@ app = FastAPI(title="secondBrain whisper", lifespan=lifespan)
 
 @app.get("/healthz")
 def healthz():
-    return {"status": "ok", "model": MODEL}
+    return {"status": "ok", "model": MODEL, "models": MODELS, "loaded": loaded}
 
 
 # Plain `def`: FastAPI runs it in a thread, so health checks still answer during a transcription.
@@ -192,8 +229,12 @@ def create_transcription(
     file: UploadFile = File(...),
     language: str | None = Form(None),
     prompt: str | None = Form(None),
+    model: str | None = Form(None),
     request: Request = None,
 ):
+    wanted = model or MODELS[0]
+    if wanted not in MODELS:
+        raise HTTPException(400, f"model must be one of: {', '.join(MODELS)}")
     if language and language not in LANGUAGES:
         raise HTTPException(400, f"language must be one of: {', '.join(LANGUAGES)}")
     data = file.file.read(MAX_UPLOAD_BYTES + 1)
@@ -221,9 +262,14 @@ def create_transcription(
         if len(audio) == 0:
             raise HTTPException(400, "the audio is empty")
 
+        try:
+            ready = use(wanted)
+        except Exception as error:  # no internet for the first download, or a full disk
+            log.error("could not load %s (%s)", wanted, type(error).__name__)
+            raise HTTPException(503, "model not available", headers={"Retry-After": "15"}) from error
         started = time.perf_counter()
         try:
-            text, used = transcribe(model, audio, language, prompt, gone)
+            text, used = transcribe(ready, audio, language, prompt, gone)
         except Abandoned as error:
             log.info("stopped: the caller has gone")
             raise HTTPException(503, "abandoned") from error
@@ -232,10 +278,11 @@ def create_transcription(
         busy.release()
     duration = len(audio) / SAMPLE_RATE
     # Never log the text: transcripts are personal.
-    log.info("transcribed %.1fs of audio in %.1fs (%s)", duration, took, used)
+    log.info("%s: %.1fs of audio in %.1fs (%s)", wanted, duration, took, used or "-")
     return {
         "text": text,
         "language": used,
+        "model": wanted,
         "duration": round(duration, 2),
         "processing_seconds": round(took, 2),
     }

@@ -885,6 +885,15 @@
 		line-height: 1.55;
 		resize: none;
 	}
+	/* which model a text is from, and the way to the other one */
+	.model {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0 16px;
+		margin-block: -6px;
+	}
 	.said {
 		padding: 16px;
 		border-radius: 18px;
@@ -1505,6 +1514,8 @@
 	}
 	.pick {
 		display: block;
+		/* after saving: its label stays in view, and the notice is above it */
+		scroll-margin-top: 110px;
 		max-width: 320px;
 		margin: 8px 0 18px;
 		padding: 0 12px;

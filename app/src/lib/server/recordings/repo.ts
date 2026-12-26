@@ -5,6 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 import { MAX_AUDIO_BYTES, MAX_PENDING, UUID } from '../../recording.ts';
+import { otherModel } from '../../speech.ts';
 import type { Db } from '../db/index.ts';
 import {
 	noteJobs,
@@ -15,8 +16,10 @@ import {
 	type Purpose,
 	type RecordingRow
 } from '../db/schema.ts';
+import { noText } from '../db/sql.ts';
 import { newJob } from '../notes/repo.ts';
 import { receive, removeAudio } from './files.ts';
+import { keepEarlier } from './queue.ts';
 
 /** How far back "Saved today" and the phone's clean-up look. The phone knows what today is. */
 const RECENT_MS = 48 * 3600_000;
@@ -63,6 +66,24 @@ const saidNo = (err: unknown) => {
 	return !!sqlState && !fatal;
 };
 
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** Whether this person has as many waiting as they may. Exact only while their row is locked. */
+async function full(tx: Tx, userId: number, purpose: Purpose = 'note') {
+	const [{ waiting }] = await tx
+		.select({ waiting: count() })
+		.from(recordings)
+		.where(
+			and(
+				eq(recordings.userId, userId),
+				// questions that failed must not keep notes out
+				eq(recordings.purpose, purpose),
+				inArray(recordings.state, ['uploaded', 'transcribing', 'failed'])
+			)
+		);
+	return waiting >= MAX_PENDING;
+}
+
 /** Stores an upload once: sent again, it answers with the recording it already made. */
 export async function store(db: Db, dir: string, userId: number, upload: Upload): Promise<string> {
 	const known = await byClientId(db, userId, upload.clientId);
@@ -92,18 +113,7 @@ export async function store(db: Db, dir: string, userId: number, upload: Upload)
 			// no lock here: the one on the user row queues the copies, and locking a missing row
 			// locks the gap, which deadlocks different people uploading at once
 			if (twin) return twin.id;
-			const [{ waiting }] = await tx
-				.select({ waiting: count() })
-				.from(recordings)
-				.where(
-					and(
-						eq(recordings.userId, userId),
-						// questions that failed must not keep notes out
-						eq(recordings.purpose, upload.purpose ?? 'note'),
-						inArray(recordings.state, ['uploaded', 'transcribing', 'failed'])
-					)
-				);
-			if (waiting >= MAX_PENDING) throw new Refused('too-many');
+			if (await full(tx, userId, upload.purpose)) throw new Refused('too-many');
 
 			await pending.keep();
 			const now = new Date();
@@ -269,6 +279,7 @@ export async function approve(
 		const result = await tx
 			.update(recordings)
 			.set({
+				...noText,
 				state: 'approved',
 				transcript: text,
 				approvedAt: now,
@@ -296,7 +307,7 @@ export async function discard(
 	if (!UUID.test(id)) return 'missing';
 	const result = await db
 		.update(recordings)
-		.set({ state: 'discarded', transcript: null, token: null, updatedAt: new Date() })
+		.set({ state: 'discarded', ...noText, token: null, updatedAt: new Date() })
 		.where(
 			and(
 				mine(userId, id),
@@ -324,4 +335,89 @@ export async function retry(db: Db, userId: number, id: string): Promise<Outcome
 		.where(and(mine(userId, id), eq(recordings.state, 'failed'), isNotNull(recordings.audioFile)));
 	if (!changed(result)) return refused(db, userId, id, 'uploaded');
 	return 'ok';
+}
+
+/** The review as the page shows it: the text with the person's edits, and what it is based on. */
+export interface Shown {
+	text: string;
+	/** `updated_at` in milliseconds. A page that shows something older must not decide. */
+	version: number;
+}
+
+/**
+ * Changes a recording that waits for review, if it still is as the page showed it. `change` gets
+ * the text to keep: with the edits, but never an empty one in place of words that are stored.
+ */
+async function fromReview(
+	db: Db,
+	userId: number,
+	id: string,
+	shown: Shown,
+	change: (row: RecordingRow, text: string, tx: Tx) => Promise<Partial<RecordingRow> | null>
+): Promise<Outcome> {
+	if (!UUID.test(id)) return 'missing';
+	return db.transaction(async (tx) => {
+		const [row] = await tx.select().from(recordings).where(mine(userId, id)).for('update');
+		if (!row || row.state === 'discarded') return 'missing';
+		if (+row.updatedAt !== shown.version) {
+			// pressed twice: the first time stored this very text as the earlier one
+			return row.previousTranscript === shown.text ? 'ok' : 'state';
+		}
+		const set =
+			row.state === 'review' && row.purpose === 'note'
+				? await change(row, shown.text || (row.transcript ?? ''), tx)
+				: null;
+		if (!set) return 'state';
+		// never the same version twice, also within one millisecond
+		const updatedAt = new Date(Math.max(Date.now(), +row.updatedAt + 1));
+		await tx
+			.update(recordings)
+			.set({ ...set, updatedAt })
+			.where(eq(recordings.id, id));
+		return 'ok';
+	});
+}
+
+/**
+ * Puts a recording back in the queue for the other model, and keeps the text there is. Refused
+ * with 'too-many' at the same limit as an upload.
+ */
+export const transcribeAgain = (db: Db, userId: number, id: string, shown: Shown) =>
+	fromReview(db, userId, id, shown, async (row, text, tx) => {
+		if (row.audioFile === null || row.previousTranscript !== null) return null;
+		// without the lock: one too many does no harm, and "Ask this instead" locks the other way round
+		if (await full(tx, userId)) throw new Refused('too-many');
+		return {
+			state: 'uploaded',
+			// stays until the new one is there: the list takes the title from it
+			transcript: text,
+			previousTranscript: text,
+			previousBy: row.heardBy,
+			heardBy: null,
+			wantedModel: otherModel(row.heardBy),
+			attempts: 0,
+			errorCode: null,
+			leaseUntil: null,
+			token: null
+		};
+	});
+
+/** Shows the other of two texts. The one on the page is kept, with its edits. */
+export const swapTexts = (db: Db, userId: number, id: string, shown: Shown) =>
+	fromReview(db, userId, id, shown, async (row, text) =>
+		row.previousTranscript === null
+			? null
+			: {
+					transcript: row.previousTranscript,
+					heardBy: row.previousBy,
+					previousTranscript: text,
+					previousBy: row.heardBy,
+					errorCode: row.previousTranscript ? null : 'no-speech'
+				}
+	);
+
+/** Not again after all: the earlier text is back at once, and a late result is ignored. */
+export async function stopAgain(db: Db, userId: number, id: string): Promise<Outcome> {
+	if (!UUID.test(id)) return 'missing';
+	return (await keepEarlier(db, mine(userId, id))) ? 'ok' : refused(db, userId, id, 'review');
 }

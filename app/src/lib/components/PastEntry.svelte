@@ -157,7 +157,10 @@
 		</p>
 		<svelte:element this={sub} class="t2 mb-2">{t.said}</svelte:element>
 		<div class="said" lang={entry.language}>{entry.transcript}</div>
-		<p class="soft small mt-2">{t.audio}</p>
+		<p class="soft small mt-2">
+			{#if entry.heardBy}{strings.speech.by(entry.heardBy)}.{/if}
+			{t.audio}
+		</p>
 		{#if entry.undone}
 			<p class="mt-4">{t.notesUndone}</p>
 		{:else if entry.notes.length}

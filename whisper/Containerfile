@@ -9,13 +9,18 @@ RUN pip install --no-cache-dir -r requirements.txt
 RUN useradd --uid 10001 --no-create-home whisper \
 	&& mkdir -p /models \
 	&& chown whisper:whisper /models
+# MALLOC_*: give a model's memory back when the other one takes its place. Without them every
+# switch back to Whisper keeps 0.8 GB more.
 ENV HF_HOME=/models \
 	HF_HUB_DISABLE_TELEMETRY=1 \
 	ORT_DISABLE_TELEMETRY=1 \
+	MALLOC_ARENA_MAX=2 \
+	MALLOC_MMAP_THRESHOLD_=131072 \
+	MALLOC_TRIM_THRESHOLD_=131072 \
 	PYTHONUNBUFFERED=1 \
 	PYTHONDONTWRITEBYTECODE=1
 
-COPY server.py bench.py ./
+COPY server.py parakeet.py bench.py ./
 
 USER 10001
 VOLUME ["/models"]

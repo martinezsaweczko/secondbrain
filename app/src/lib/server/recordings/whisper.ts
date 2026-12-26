@@ -9,6 +9,7 @@ import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import { DEFAULT_MAX_MINUTES } from '../../recording.ts';
+import { isModel, type SpeechModel } from '../../speech.ts';
 
 export type WhisperFailure =
 	/** Not there or too busy: not the recording's fault. */
@@ -71,6 +72,8 @@ export interface Heard {
 	text: string;
 	language: string | null;
 	seconds: number;
+	/** Null: a service from before there was a choice. It ignored what was asked for. */
+	model: SpeechModel | null;
 }
 
 function tooLong(chunks: Buffer[]) {
@@ -84,6 +87,7 @@ function tooLong(chunks: Buffer[]) {
 export async function transcribe(
 	base: string,
 	file: string,
+	model: SpeechModel,
 	seconds: number,
 	signal: AbortSignal,
 	maxSeconds = DEFAULT_MAX_MINUTES * 60
@@ -92,7 +96,9 @@ export async function transcribe(
 	const url = endpoint(base, '/v1/audio/transcriptions');
 	const boundary = randomBytes(16).toString('hex');
 	const head = Buffer.from(
-		`--${boundary}\r\nContent-Disposition: form-data; name="file"; ` +
+		// before the file: the service then knows the model when the audio arrives
+		`--${boundary}\r\nContent-Disposition: form-data; name="model"\r\n\r\n${model}\r\n` +
+			`--${boundary}\r\nContent-Disposition: form-data; name="file"; ` +
 			`filename="audio${path.extname(file)}"\r\nContent-Type: application/octet-stream\r\n\r\n`
 	);
 	const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
@@ -140,7 +146,8 @@ export async function transcribe(
 						resolve({
 							text: body.text.trim(),
 							language: typeof body.language === 'string' ? body.language.slice(0, 8) : null,
-							seconds: Math.round(Number(body.duration)) || 0
+							seconds: Math.round(Number(body.duration)) || 0,
+							model: isModel(body.model) ? body.model : null
 						});
 					} catch {
 						reject(new WhisperError('error'));

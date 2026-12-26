@@ -7,6 +7,7 @@ import { and, count, eq, inArray } from 'drizzle-orm';
 import { UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
 import { questions, recordings, users, type QuestionRow, type RecordingRow } from '../db/schema.ts';
+import { noText } from '../db/sql.ts';
 import { MAX_QUESTION } from '../recordings/queue.ts';
 import type { Outcome } from '../recordings/repo.ts';
 
@@ -69,7 +70,7 @@ export async function askInstead(
 		// the transcriber's clean-up removes the audio of what is discarded
 		await tx
 			.update(recordings)
-			.set({ state: 'discarded', transcript: null, updatedAt: at })
+			.set({ state: 'discarded', ...noText, updatedAt: at })
 			.where(eq(recordings.id, id));
 		await tx.insert(questions).values({ id, userId, text, timezone, askedAt: at, updatedAt: at });
 		return 'ok';

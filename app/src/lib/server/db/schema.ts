@@ -43,7 +43,9 @@ export const users = mysqlTable('users', {
 	blockedAt: datetime('blocked_at'),
 	lastLoginAt: datetime('last_login_at'),
 	/** How long finished recordings and questions are kept. 0: forever. */
-	historyMonths: int('history_months').notNull().default(6)
+	historyMonths: int('history_months').notNull().default(6),
+	/** One of SPEECH_MODELS. Text, not an enum: a new model then needs no migration. */
+	speechModel: varchar('speech_model', { length: 16 }).notNull().default('whisper')
 });
 
 export type UserRow = typeof users.$inferSelect;
@@ -106,6 +108,16 @@ export const recordings = mysqlTable(
 		transcribeMs: int('transcribe_ms'),
 		transcript: mediumtext('transcript'),
 		language: varchar('language', { length: 8 }),
+		/** Asked for with "Transcribe again". Null: whatever the person's setting says. */
+		wantedModel: varchar('wanted_model', { length: 16 }),
+		/** The model `transcript` came from, as the service said. Null: it did not say. */
+		heardBy: varchar('heard_by', { length: 16 }),
+		/**
+		 * The text before "Transcribe again", with the person's edits. While the new one is on its
+		 * way it is what to go back to; at the review it is the other of two to choose from.
+		 */
+		previousTranscript: mediumtext('previous_transcript'),
+		previousBy: varchar('previous_by', { length: 16 }),
 		attempts: int('attempts').notNull().default(0),
 		/** Who holds the lease. Every write of a worker is guarded by it. */
 		token: char('token', { length: 36 }),

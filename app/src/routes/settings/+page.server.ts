@@ -3,10 +3,13 @@ import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
 import { cutoff, isPeriod } from '#lib/history.ts';
 import { count, keepFor, list, removeAll } from '#lib/server/history/repo.ts';
-import { periodOf } from '#lib/server/history/view.ts';
+import { users } from '#lib/server/db/schema.ts';
+import { periodOf, speechModelOf } from '#lib/server/history/view.ts';
 import { requireUser } from '#lib/server/recordings/guard.ts';
+import { isModel } from '#lib/speech.ts';
 import { strings } from '#lib/strings.ts';
 import { fail, redirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import type { Actions, PageServerLoad } from './$types';
 
 /** Null for anything that is not one of the periods; an absent one must not become "forever". */
@@ -34,7 +37,11 @@ const origin = (url: URL) => {
 export const load: PageServerLoad = async ({ locals, url }) => {
 	const user = requireUser(locals);
 	const admin = user.role === 'admin';
-	const [months, total] = await Promise.all([periodOf(db(), user.id), count(db(), user.id)]);
+	const [months, model, total] = await Promise.all([
+		periodOf(db(), user.id),
+		speechModelOf(db(), user.id),
+		count(db(), user.id)
+	]);
 
 	// one whose Undo failed half-way is listed, and stays until that is settled
 	const stuck = !total && (await list(db(), user.id, { size: 1 })).entries.length > 0;
@@ -59,6 +66,7 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		/** How many people wait for a decision; null for everyone but the admin. */
 		waiting: admin ? groupByStatus(await listUsers(db())).pending.length : null,
 		obsidian: admin && config().sync !== null,
+		model,
 		months,
 		total,
 		stuck,
@@ -70,18 +78,31 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 					? Number.isSafeInteger(deleted) && deleted > 0
 						? t.deleted(deleted)
 						: t.keptNow(months)
-					: null
+					: done === 'model'
+						? t.modelNow(model)
+						: null
 	};
 };
 
 export const actions: Actions = {
+	/** For what is transcribed from now on, by the button or because it was waiting already. */
+	model: async ({ request, locals, url }) => {
+		const user = requireUser(locals);
+		const model = (await request.formData()).get('model');
+		if (!isModel(model)) {
+			return fail(400, { message: strings.settings.invalid, about: 'model' as const });
+		}
+		await db().update(users).set({ speechModel: model }).where(eq(users.id, user.id));
+		redirect(303, `/settings?done=model${origin(url)}#model`);
+	},
 	/** Sets the period. When entries would go, only after a confirmation that said how many. */
 	keep: async ({ request, locals, url }) => {
 		const user = requireUser(locals);
 		const form = await request.formData();
 		const months = periodFrom(form.get('months'));
 		const before = momentFrom(form.get('before'));
-		if (months === null || before === null) return fail(400, { message: strings.settings.invalid });
+		if (months === null || before === null)
+			return fail(400, { message: strings.settings.invalid, about: 'keep' as const });
 		if (!before) {
 			const limit = cutoff(months);
 			if (limit && (await count(db(), user.id, limit))) {
@@ -100,7 +121,7 @@ export const actions: Actions = {
 		const user = requireUser(locals);
 		const shown = (await request.formData()).get('n');
 		if (shown !== null && !(typeof shown === 'string' && /^\d{1,9}$/.test(shown))) {
-			return fail(400, { message: strings.settings.invalid });
+			return fail(400, { message: strings.settings.invalid, about: 'keep' as const });
 		}
 		if ((await count(db(), user.id)) > Number(shown ?? 0)) {
 			redirect(303, `/settings?clear${origin(url)}#keep`);

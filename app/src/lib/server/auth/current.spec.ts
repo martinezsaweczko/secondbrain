@@ -28,6 +28,7 @@ const row = (over: Partial<UserRow> = {}): UserRow => ({
 	blockedAt: null,
 	lastLoginAt: null,
 	historyMonths: 6,
+	speechModel: 'whisper',
 	...over
 });
 

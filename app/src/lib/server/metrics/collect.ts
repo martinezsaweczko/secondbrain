@@ -46,8 +46,10 @@ export async function databaseMetrics(db: Db): Promise<string> {
 	const jobs = await rows(sql`SELECT state k, COUNT(*) n FROM note_jobs GROUP BY state`);
 	const questions = await rows(sql`SELECT state k, COUNT(*) n FROM questions GROUP BY state`);
 	const notes = await rows(sql`SELECT status k, COUNT(*) n FROM notes GROUP BY status`);
+	// "Transcribe again" can come days after the upload: it waits since its last change
 	const [waiting] = await rows(sql`SELECT
-		(SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(created_at), UTC_TIMESTAMP(3)), 0)
+		(SELECT COALESCE(TIMESTAMPDIFF(SECOND,
+				MIN(IF(previous_transcript IS NULL, created_at, updated_at)), UTC_TIMESTAMP(3)), 0)
 			FROM recordings WHERE state IN ('uploaded', 'transcribing')) transcribe,
 		(SELECT COALESCE(TIMESTAMPDIFF(SECOND, MIN(requested_at), UTC_TIMESTAMP(3)), 0)
 			FROM note_jobs WHERE state IN ('queued', 'writing')) notes,

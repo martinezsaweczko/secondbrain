@@ -1,4 +1,5 @@
 import type { Period } from './history.ts';
+import type { SpeechModel } from './speech.ts';
 
 const entries = (n: number) => (n === 1 ? '1 entry' : `${n} entries`);
 
@@ -178,6 +179,11 @@ export const strings = {
 		}
 	},
 
+	speech: {
+		names: { parakeet: 'Fast', whisper: 'Whisper' } satisfies Record<SpeechModel, string>,
+		by: (model: SpeechModel) => `Text from ${strings.speech.names[model]}`
+	},
+
 	review: {
 		title: 'Check the text',
 		label: 'Transcript',
@@ -191,6 +197,17 @@ export const strings = {
 		noSpeech: 'No words were heard. Listen, then type them or discard the recording.',
 		cut: 'This text was too long, so its end was cut off. Saving deletes the audio, and the rest with it.',
 		wasLong: 'That was long for a question, so it’s kept as a recording to check.',
+		again: (model: SpeechModel) => `Transcribe again with ${strings.speech.names[model]}`,
+		againFailed: (reason: string) =>
+			`Couldn’t transcribe it again. ${reason} This is the text from before.`,
+		againSilent: 'The other model heard no words. This is the text from before.',
+		showOther: (model: SpeechModel | null) =>
+			model ? `Show the text from ${strings.speech.names[model]}` : 'Show the other text',
+		stale:
+			'A different text is stored for this recording by now. These are your own changes, not saved yet.',
+		tooMany:
+			'You have too many recordings waiting to be transcribed. Try again when some are done.',
+		showStored: 'Drop them and show the stored text',
 		empty: 'There’s no text to save.',
 		tooLong: 'That text is too long to save.',
 		meantToAsk: 'Meant as a question?',
@@ -321,7 +338,10 @@ export const strings = {
 		yourTurn: 'Your turn: check the text',
 		away: 'You can close this and come back. The text will be waiting here.',
 		serviceDown:
-			'The transcription service isn’t answering. Your recording is kept and will be transcribed when it does.'
+			'The transcription service isn’t answering. Your recording is kept and will be transcribed when it does.',
+		againTitle: 'Transcribing again',
+		earlierKept: 'The text you had is kept, with your changes. You can compare the two afterwards.',
+		backToEarlier: 'Stop and keep the text I had'
 	},
 
 	failed: {
@@ -515,6 +535,11 @@ export const strings = {
 		obsidian: 'Obsidian',
 		obsidianHelp: 'Where your notes go. Only you, as admin, see this.',
 		manageObsidian: 'Obsidian connection',
+		speech: 'Speech to text',
+		speechHelp:
+			'Fast is several times quicker and made no more mistakes than Whisper in a small test. Your voice may differ, so try both. Either can miss words when you change language in the middle of a recording.',
+		model: 'Speech model',
+		modelNow: (model: SpeechModel) => `New recordings now use ${strings.speech.names[model]}`,
 		historyHelp:
 			'Your questions and answers, the text of your recordings, and the list of them. Texts that never became notes are kept until you delete them. Notes in Obsidian are never touched.',
 		keep: 'Keep history for',

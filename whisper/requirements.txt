@@ -3,6 +3,7 @@ ctranslate2==4.9.5
 fastapi==0.168.5
 uvicorn==0.58.0
 python-multipart==0.0.37
+onnx-asr==0.13.0
 
 # Used by faster-whisper, which does not cap their versions. Pinned so a new release cannot
 # break the build: PyAV 19 removed an option that faster-whisper 1.2.1 still passes.
