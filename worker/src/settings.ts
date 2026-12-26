@@ -11,6 +11,35 @@ function positive(env: Env, name: string, fallback: number): number {
 	return value;
 }
 
+/** What one run of Claude may take, and all of the last 24 hours together. */
+export interface Limits {
+	model: string;
+	maxTurns: number;
+	maxCostUsd: number;
+	maxSeconds: number;
+	maxDailyRuns: number;
+	maxDailyCostUsd: number;
+}
+
+function limits(env: Env, prefix: string, fallback: Limits): Limits {
+	const read = (name: string, value: number) => positive(env, `${prefix}_${name}`, value);
+	const maxCostUsd = read('MAX_COST_USD', fallback.maxCostUsd);
+	const maxDailyCostUsd = read('MAX_DAILY_COST_USD', fallback.maxDailyCostUsd);
+	if (maxCostUsd > maxDailyCostUsd) {
+		throw new Error(
+			`${prefix}_MAX_DAILY_COST_USD must allow at least one run of ${prefix}_MAX_COST_USD.`
+		);
+	}
+	return {
+		model: env[`${prefix}_MODEL`] || fallback.model,
+		maxTurns: Math.ceil(read('MAX_TURNS', fallback.maxTurns)),
+		maxCostUsd,
+		maxDailyRuns: Math.floor(read('MAX_DAILY_RUNS', fallback.maxDailyRuns)),
+		maxDailyCostUsd,
+		maxSeconds: read('MAX_SECONDS', fallback.maxSeconds)
+	};
+}
+
 const within = (parent: string, child: string) =>
 	child === parent || child.startsWith(parent.replace(/\/*$/, '/'));
 
@@ -39,11 +68,15 @@ export function readSettings(env: Env) {
 	if (env.NOTES_TIMEZONE && !validTimezone(env.NOTES_TIMEZONE)) {
 		throw new Error('NOTES_TIMEZONE is not a known time zone.');
 	}
-	const maxCostUsd = positive(env, 'NOTES_MAX_COST_USD', 0.5);
-	const maxDailyCostUsd = positive(env, 'NOTES_MAX_DAILY_COST_USD', 5);
-	if (maxCostUsd > maxDailyCostUsd) {
-		throw new Error('NOTES_MAX_DAILY_COST_USD must allow at least one run of NOTES_MAX_COST_USD.');
-	}
+	/** Notes. At the daily limit, texts wait. */
+	const notes = limits(env, 'NOTES', {
+		model: 'claude-sonnet-5-6',
+		maxTurns: 30,
+		maxCostUsd: 0.5,
+		maxSeconds: 300,
+		maxDailyRuns: 40,
+		maxDailyCostUsd: 5
+	});
 	const vaultDir = path.resolve(env.VAULT_DIR || '/vault');
 	const programDir = env.PROGRAM_DIR ? path.resolve(env.PROGRAM_DIR) : null;
 	if (programDir && (within(vaultDir, programDir) || within(programDir, vaultDir))) {
@@ -65,13 +98,16 @@ export function readSettings(env: Env) {
 		pluginDir: path.resolve(import.meta.dirname, '..'),
 		blocked: parseBlocked(env.BLOCKED_FOLDERS),
 		timezone: env.NOTES_TIMEZONE || 'UTC',
-		model: env.NOTES_MODEL || 'claude-sonnet-5-6',
-		maxTurns: Math.ceil(positive(env, 'NOTES_MAX_TURNS', 30)),
-		maxCostUsd,
-		/** For all runs of the last 24 hours together. At the limit, texts wait. */
-		maxDailyRuns: Math.floor(positive(env, 'NOTES_MAX_DAILY_RUNS', 40)),
-		maxDailyCostUsd,
-		maxSeconds: positive(env, 'NOTES_MAX_SECONDS', 300),
+		...notes,
+		/** Questions. Someone is waiting, so at the daily limit they fail. */
+		ask: limits(env, 'ASK', {
+			model: notes.model,
+			maxTurns: 20,
+			maxCostUsd: 0.25,
+			maxSeconds: 120,
+			maxDailyRuns: 60,
+			maxDailyCostUsd: 3
+		}),
 		port: env.PORT ? Number(env.PORT) : null
 	};
 }

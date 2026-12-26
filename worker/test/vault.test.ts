@@ -46,6 +46,17 @@ const markers = () => readdirSync(path.join(home, vault.MARKERS));
 const marker = (id: string, kind: string) => path.join(home, vault.MARKERS, `${id}.${kind}`);
 
 describe('the private copy', () => {
+	it('for a question takes no new files anywhere', async () => {
+		rmSync(path.join(home, 'inbox'), { recursive: true });
+		await vault.snapshot(home, copy, [], { readOnly: true });
+		assert.ok(!existsSync(path.join(copy, 'inbox')));
+		for (const folder of ['', 'ideas', 'people', 'projects/kitchen']) {
+			assert.throws(() => writeFileSync(path.join(copy, folder, 'new.md'), 'x'), {
+				code: 'EACCES'
+			});
+		}
+	});
+
 	it('holds the notes, and nothing hidden, linked, blocked or not Markdown', async () => {
 		for (const hidden of ['.obsidian', '.claude/skills/x', '.git', '.trash', 'projects/.secret']) {
 			mkdirSync(path.join(home, hidden), { recursive: true });

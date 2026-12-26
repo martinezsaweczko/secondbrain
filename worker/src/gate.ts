@@ -1,7 +1,8 @@
 /**
  * Decides every tool call of a run, in code. Claude works in a private copy of the vault that
  * already lacks what it may not see (vault.ts); this keeps it inside that copy, and lets it do two
- * things: read, and create new notes in the folders that exist. Whatever is not listed is refused,
+ * things: read, and, only in a run that writes notes, create new ones in the folders that exist.
+ * Whatever is not listed is refused,
  * parameters included, so a tool or an option added by an update stays out until someone looks.
  */
 import { lstatSync, realpathSync } from 'node:fs';
@@ -11,9 +12,10 @@ import { takesNotes } from './vault.ts';
 export const MAX_NOTES = 10;
 export const MAX_NOTE_BYTES = 64 * 1024;
 
-export const TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Skill'];
+export const READ_TOOLS = ['Read', 'Glob', 'Grep', 'Skill'];
+export const TOOLS = [...READ_TOOLS, 'Write'];
 /** The SDK's way of returning the report. It touches nothing. */
-const REPORT = 'StructuredOutput';
+export const REPORT = 'StructuredOutput';
 
 const PARAMETERS: Record<string, string[]> = {
 	Read: ['file_path', 'offset', 'limit', 'allow_large'],
@@ -112,6 +114,8 @@ export interface GateOptions {
 	/** Read-only, for the reference files of the shipped skills. */
 	skillsDir: string;
 	skills: string[];
+	/** Every other tool is refused, also one this file knows. */
+	tools: string[];
 	secret: string;
 }
 
@@ -120,6 +124,8 @@ export function createGate(options: GateOptions) {
 	const skillsDir = realpathSync(options.skillsDir);
 	/** The notes let through, relative to the copy. */
 	const written = new Set<string>();
+	/** The notes Claude has read, relative to the copy. */
+	const opened = new Set<string>();
 	const refused: string[] = [];
 
 	/** Is this an existing place Claude may read? Links are resolved before looking. */
@@ -144,6 +150,7 @@ export function createGate(options: GateOptions) {
 		!pattern.startsWith('~');
 
 	function decide(tool: string, input: unknown): string | null {
+		if (!options.tools.includes(tool)) return 'This tool is not available.';
 		if (tool === REPORT) return null;
 		if (!Object.hasOwn(PARAMETERS, tool)) return 'This tool is not available.';
 		if (typeof input !== 'object' || input === null || Array.isArray(input)) return 'Not valid.';
@@ -194,6 +201,14 @@ export function createGate(options: GateOptions) {
 
 	return {
 		written,
+		opened,
+		/** After a tool did its work: a call that was allowed can still fail. */
+		done(tool: string, input: unknown): void {
+			const file = (input as { file_path?: unknown } | null)?.file_path;
+			if (tool !== 'Read' || !readable(file)) return;
+			const relative = within(copy, realpathSync(path.resolve(copy, String(file))));
+			if (relative) opened.add(relative);
+		},
 		/** Names of the tools refused, for the log. Never what they were asked. */
 		refused,
 		/** Null to allow, else the reason Claude is given. An error refuses. */

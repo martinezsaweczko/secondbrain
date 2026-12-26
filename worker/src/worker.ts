@@ -1,10 +1,11 @@
 /** The notes worker: one job at a time, from the queue to Claude to the vault. */
-import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Db } from '../../app/src/lib/server/db/index.ts';
 import * as queue from '../../app/src/lib/server/notes/queue.ts';
-import { ClaudeError, write, type Request, type Result } from './claude.ts';
+import { ClaudeError } from './claude.ts';
+import { write, type Request, type Result } from './notes.ts';
 import type { Settings } from './settings.ts';
 import * as vault from './vault.ts';
 
@@ -26,7 +27,37 @@ export const reason = (err: unknown) => {
 	return e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown';
 };
 
-const log = (id: string, text: string) => console.log(`[worker] ${id}: ${text}`);
+export const log = (id: string, text: string) => console.log(`[worker] ${id}: ${text}`);
+
+/** A run before it starts. */
+export const newRun = (model: string): queue.Run => ({
+	model,
+	outcome: 'ok',
+	durationMs: 0,
+	costUsd: null,
+	turns: null,
+	inputTokens: null,
+	outputTokens: null,
+	cacheReadTokens: null,
+	cacheWriteTokens: null
+});
+
+/** Records what a run took, however it ended. */
+export async function ended(db: Db, id: string, runId: number, run: queue.Run) {
+	await queue
+		.endRun(db, runId, run)
+		.catch((err) => console.warn(`[worker] run not recorded (${reason(err)})`));
+	log(
+		id,
+		`Claude ${run.outcome}, ${Math.round(run.durationMs / 1000)} s, ` +
+			`$${run.costUsd?.toFixed(4) ?? '?'}, ${run.turns ?? '?'} turns`
+	);
+}
+
+export const discard = (dir: string) =>
+	vault
+		.removeCopy(dir)
+		.catch((err) => console.warn(`[worker] private copy not removed (${reason(err)})`));
 
 /** The daily limit is reached. The job waits, and is looked at again after this many seconds. */
 class LimitReached extends Error {}
@@ -47,17 +78,7 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 	const { db, settings } = options;
 	const dir = await mkdtemp(path.join(settings.workDir, 'run-'));
 	const started = Date.now();
-	const run: queue.Run = {
-		model: settings.model,
-		outcome: 'ok',
-		durationMs: 0,
-		costUsd: null,
-		turns: null,
-		inputTokens: null,
-		outputTokens: null,
-		cacheReadTokens: null,
-		cacheWriteTokens: null
-	};
+	const run = newRun(settings.model);
 	let runId: number | null = null;
 	try {
 		const copy = await vault.snapshot(settings.vaultDir, path.join(dir, 'vault'), settings.blocked);
@@ -97,18 +118,9 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 	} finally {
 		if (runId !== null) {
 			run.durationMs = Date.now() - started;
-			await queue
-				.endRun(db, runId, run)
-				.catch((err) => console.warn(`[worker] run not recorded (${reason(err)})`));
-			log(
-				job.id,
-				`Claude ${run.outcome}, ${Math.round(run.durationMs / 1000)} s, ` +
-					`$${run.costUsd?.toFixed(4) ?? '?'}, ${run.turns ?? '?'} turns`
-			);
+			await ended(db, job.id, runId, run);
 		}
-		await vault
-			.removeCopy(dir)
-			.catch((err) => console.warn(`[worker] private copy not removed (${reason(err)})`));
+		await discard(dir);
 	}
 }
 
@@ -201,11 +213,7 @@ export async function work(options: WorkerOptions): Promise<void> {
 	const { db, settings, signal, idleMs = 2000 } = options;
 	const pause = () => sleep(idleMs, undefined, { signal }).catch(() => {});
 	if (!settings.owner) console.warn('[worker] VAULT_OWNER_EMAIL is not set: nothing will be done');
-	// copies left by a run that was killed
-	await mkdir(settings.workDir, { recursive: true, mode: 0o700 });
-	for (const name of await readdir(settings.workDir)) {
-		if (name.startsWith('run-')) await vault.removeCopy(path.join(settings.workDir, name));
-	}
+	await vault.clearCopies(settings.workDir, 'run-');
 	let swept = 0;
 	let trouble = '';
 	while (!signal.aborted) {

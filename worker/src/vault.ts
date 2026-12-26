@@ -86,9 +86,14 @@ async function realFolder(dir: string, name: string): Promise<string> {
  * Copies the notes Claude may read into `to`. What is not copied cannot be read, searched or
  * listed: hidden files and folders (`.obsidian`, `.trash`, `.git`, `.claude`), blocked folders,
  * links, and anything that is not Markdown. The notes are read-only; new ones can be added in the
- * folders that take them.
+ * folders that take them, unless the whole copy is `readOnly`.
  */
-export async function snapshot(vaultDir: string, to: string, blocked: string[]) {
+export async function snapshot(
+	vaultDir: string,
+	to: string,
+	blocked: string[],
+	{ readOnly = false } = {}
+) {
 	let count = 0;
 	const seen = new Set<string>();
 	const copy = async (relative: string) => {
@@ -121,19 +126,27 @@ export async function snapshot(vaultDir: string, to: string, blocked: string[]) 
 				})
 			);
 		}
-		if (!takesNotes(relative)) await chmod(target, 0o500);
+		if (readOnly || !takesNotes(relative)) await chmod(target, 0o500);
 	};
 	const top = await lstatOrNull(vaultDir);
 	if (!top?.isDirectory()) throw new VaultError('no vault');
 	await copy('');
 	// an empty folder is a vault that was not downloaded yet
 	if (!count) throw new VaultError('empty vault');
-	if (!(await lstatOrNull(path.join(to, INBOX)))) {
+	if (!readOnly && !(await lstatOrNull(path.join(to, INBOX)))) {
 		await chmod(to, 0o700);
 		await mkdir(path.join(to, INBOX), { mode: 0o700 });
 		await chmod(to, 0o500);
 	}
 	return { count, unknownBlocked: blocked.filter((folder) => !seen.has(folder)).length };
+}
+
+/** Removes the copies left by runs that were killed. Each loop has its own `prefix`. */
+export async function clearCopies(workDir: string, prefix: string): Promise<void> {
+	await mkdir(workDir, { recursive: true, mode: 0o700 });
+	for (const name of await readdir(workDir)) {
+		if (name.startsWith(prefix)) await removeCopy(path.join(workDir, name));
+	}
 }
 
 /** Removes a private copy, read-only folders included. */

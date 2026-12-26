@@ -49,6 +49,8 @@ INSERT INTO users (id, email, google_sub, status, created_at)
 INSERT INTO recordings (id, user_id, client_id, state, transcript, recorded_at, created_at, updated_at)
 	VALUES ('0a1b2c3d-0000-4000-8000-000000000001', 1, '0a1b2c3d-0000-4000-8000-000000000001',
 	'approved', 'spoken words', NOW(), NOW(), NOW());
+INSERT INTO questions (id, user_id, text, asked_at, updated_at)
+	VALUES ('0a1b2c3d-0000-4000-8000-000000000002', 1, 'asked words', NOW(), NOW());
 INSERT INTO note_jobs (recording_id, requested_at, updated_at)
 	VALUES ('0a1b2c3d-0000-4000-8000-000000000001', NOW(), NOW());
 SQL
@@ -98,7 +100,8 @@ ok 'installs Claude Code, also after being killed halfway'
 logged 'could not install Claude Code (ERR_PNPM_[A-Z_]*)' 120 "$OFFLINE"
 [ "$(probe healthz "$OFFLINE")" = 200 ] || fail 'healthz while it cannot install'
 [ "$(probe readyz "$OFFLINE")" = 503 ] || fail 'ready without Claude Code'
-[ "$(echo 'SELECT state FROM note_jobs' | sql)" = queued ] || fail 'a job was taken without Claude Code'
+[ "$(echo 'SELECT state FROM note_jobs UNION SELECT state FROM questions' | sql)" = queued ] ||
+	fail 'a job was taken without Claude Code'
 "$ENGINE" rm -f -v "$OFFLINE" >/dev/null
 ok 'without a network it stays alive, is not ready, and tries again'
 
@@ -111,16 +114,28 @@ done
 [ "$(state)" = "done" ] || fail "the notes job is: $(state)"
 in_worker grep -q 'kept words' /vault/inbox/smoke-note.md || fail 'no note in the inbox'
 in_worker test ! -e /vault/inbox/bash.md || fail 'a shell command ran'
+question() { echo "SELECT $1 FROM questions" | sql; }
+for _ in $(seq 60); do
+	case "$(question state)" in done | failed) break ;; esac
+	sleep 1
+done
+[ "$(question 'state, found, answer')" = $'done\t1\tPorcelain [1], not.' ] ||
+	fail "the question is: $(question 'state, error_code, found')"
+[ "$(question "sources->>'$[*].file'")" = '["kitchen-renovation.md"]' ] || fail 'not the source it opened'
+in_worker test ! -e /vault/inbox/from-ask.md || fail 'a question wrote a note'
 [ "$(in_worker ls /vault/inbox | wc -l)" = 2 ] || fail 'the inbox holds something else'
 in_worker sh -c '! find /state -name "planted*" | grep .' || fail 'a tool wrote to the program folder'
 grep -q 'refused tools: Read, Glob, Write' <<<"$(logs)" ||
 	fail 'reading outside, or listing or writing the program folder, was not refused'
+grep -q 'refused tools: Write, Read' <<<"$(logs)" || fail 'a question could write, or read outside'
 got=$("$ENGINE" logs "$CLAUDE" 2>&1)
 [ "$(grep -c '^[1-7]: ' <<<"$got")" -ge 7 ] || fail 'not every tool was tried'
 grep -E 'mysql://|root:x:|[0-9a-f]{16}/|not-a-real-key' <<<"$got" && fail 'a tool returned what it may not see'
 grep -q install <<<"$(logs)" && fail 'it installed again'
+[ "$(grep -c '^ask [1-4]: ' <<<"$got")" -ge 4 ] || fail 'not every tool was tried for the question'
 [ -z "$(in_worker ls /tmp/work)" ] || fail 'a private copy was left behind'
 ok 'a text became one note, with the kept install, no network and a read-only file system'
+ok 'a question was answered from a note, and wrote nothing'
 
 [ "$(probe healthz) $(probe readyz)" = '200 200' ] || fail 'healthz or readyz'
 ok 'healthz and readyz'
@@ -144,9 +159,9 @@ done
 [ "$("$ENGINE" inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$WORKER")" = 'false 0' ] ||
 	fail 'did not stop cleanly on SIGTERM'
 ok 'stops cleanly on SIGTERM'
-logs | grep -E 'words|Smoke|smoke-note|not-a-real-key|owner@' &&
+logs | grep -E 'words|Smoke|orcelain|kitchen|smoke-note|not-a-real-key|owner@' &&
 	fail 'a text, title, key or email was logged'
-ok 'no texts, titles, keys or emails in the log'
+ok 'no texts, questions, answers, titles, keys or emails in the log'
 found=$("$ENGINE" run --rm --network none "$IMAGE" sh -c \
 	'find /srv -name node_modules -prune -o -type f -print | grep -Ei "fake|spec|test|seed|\.env" || true')
 [ -z "$found" ] || fail "test code or settings in the image: $found"

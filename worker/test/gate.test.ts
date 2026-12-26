@@ -3,7 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { createGate, MAX_NOTES, noteProblem, type Gate } from '../src/gate.ts';
+import {
+	createGate,
+	MAX_NOTES,
+	noteProblem,
+	READ_TOOLS,
+	REPORT,
+	TOOLS,
+	type Gate
+} from '../src/gate.ts';
 import { parseBlocked, readSettings } from '../src/settings.ts';
 
 const skillsDir = path.resolve(import.meta.dirname, '../skills');
@@ -24,7 +32,13 @@ beforeEach(() => {
 	symlinkSync(path.join(dir, 'outside.md'), path.join(copy, 'ideas/link.md'));
 	symlinkSync(dir, path.join(copy, 'ideas/up'));
 	symlinkSync('/nowhere', path.join(copy, 'inbox/dangling.md'));
-	gate = createGate({ copy, skillsDir, skills: ['secondbrain:voice-to-notes'], secret: 'sk-1' });
+	gate = createGate({
+		copy,
+		skillsDir,
+		skills: ['secondbrain:voice-to-notes'],
+		tools: [...TOOLS, REPORT],
+		secret: 'sk-1'
+	});
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -246,6 +260,26 @@ describe('everything else', () => {
 	});
 });
 
+describe('a run that only reads', () => {
+	it('has no other tool, and knows which notes were opened', () => {
+		const only = createGate({ copy, skillsDir, skills: ['x'], tools: READ_TOOLS, secret: '' });
+		assert.notEqual(only.check('Write', note('inbox/new-note.md')), null);
+		assert.notEqual(only.check(REPORT, {}), null);
+		assert.notEqual(only.check('Read', { file_path: 'ideas/link.md' }), null);
+		assert.equal(only.check('Read', { file_path: 'ideas/plan.md' }), null);
+		assert.equal(only.check('Read', { file_path: 'inbox/old.md' }), null);
+		assert.deepEqual([...only.opened], [], 'allowed is not opened');
+		only.done('Read', { file_path: path.join(copy, 'ideas/plan.md') });
+		only.done('Read', { file_path: 'ideas/plan.md' });
+		only.done('Grep', { pattern: 'x', path: 'inbox/old.md' });
+		only.done('Read', { file_path: 'ideas/link.md' });
+		only.done('Read', { file_path: path.join(skillsDir, 'voice-to-notes/SKILL.md') });
+		only.done('Read', null);
+		assert.deepEqual([...only.opened], ['ideas/plan.md']);
+		assert.equal(only.written.size, 0);
+	});
+});
+
 describe('settings', () => {
 	const env = {
 		DATABASE_URL: 'mysql://x',
@@ -258,11 +292,25 @@ describe('settings', () => {
 		assert.equal(settings.model, 'claude-sonnet-5-6');
 		assert.deepEqual(settings.blocked, []);
 		assert.equal(readSettings({ DATABASE_URL: 'x' }).owner, null);
+		assert.deepEqual(settings.ask, {
+			model: 'claude-sonnet-5-6',
+			maxTurns: 20,
+			maxCostUsd: 0.25,
+			maxDailyRuns: 60,
+			maxDailyCostUsd: 3,
+			maxSeconds: 120
+		});
+		assert.deepEqual([settings.maxTurns, settings.maxDailyRuns], [30, 40]);
+		assert.equal(readSettings({ ...env, NOTES_MODEL: 'm' }).ask.model, 'm');
+		const own = readSettings({ ...env, NOTES_MODEL: 'm', ASK_MODEL: 'a', ASK_MAX_SECONDS: '60' });
+		assert.deepEqual([own.model, own.ask.model, own.ask.maxSeconds], ['m', 'a', 60]);
 	});
 	it('refuses what is missing or cannot work', () => {
 		assert.throws(() => readSettings({ ...env, ANTHROPIC_API_KEY: '' }));
 		assert.throws(() => readSettings({ ...env, VAULT_OWNER_EMAIL: 'a@x.com,b@x.com' }));
 		assert.throws(() => readSettings({ ...env, NOTES_MAX_COST_USD: '-1' }));
+		assert.throws(() => readSettings({ ...env, ASK_MAX_TURNS: 'many' }));
+		assert.throws(() => readSettings({ ...env, ASK_MAX_COST_USD: '4' }));
 		assert.throws(() => readSettings({ ...env, NOTES_TIMEZONE: 'Mars/Base' }));
 		for (const bad of ['../x', '/finances', 'a//b', './a']) assert.throws(() => parseBlocked(bad));
 		assert.deepEqual(parseBlocked(' Finances/ ,projects/Kitchen,'), [

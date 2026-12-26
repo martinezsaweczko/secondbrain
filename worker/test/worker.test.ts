@@ -26,7 +26,8 @@ import {
 	undoNotes
 } from '../../app/src/lib/server/notes/repo.ts';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import { prompt, write } from '../src/claude.ts';
+import { prompt } from '../src/claude.ts';
+import { write } from '../src/notes.ts';
 import { loadSdk } from '../src/program.ts';
 import { readSettings, type Settings } from '../src/settings.ts';
 import * as vault from '../src/vault.ts';
@@ -296,12 +297,12 @@ describe('a mention in the text', () => {
 		const outside = path.join(dir, 'outside.md');
 		writeFileSync(outside, 'LEAK-OUTSIDE');
 		const seen: SDKUserMessage[] = [];
-		for await (const message of prompt(`@${outside}`)) seen.push(message);
+		for await (const message of prompt(`@${outside}`, 'Turn it into notes.')) seen.push(message);
 		const { query } = await loadSdk(null);
 		claude.requests = [];
 		claude.script = steps();
 		const run_ = query({
-			prompt: prompt(`@${outside} /compact`),
+			prompt: prompt(`@${outside} /compact`, 'Turn it into notes.'),
 			options: {
 				cwd: home,
 				settingSources: [],
@@ -325,7 +326,7 @@ describe('a mention in the text', () => {
 		assert.ok(claude.requests[0].includes('/compact'));
 		assert.ok(!claude.requests.join().includes('LEAK'));
 		const blocks = seen[0].message.content as { text: string }[];
-		assert.equal(blocks.at(-1)!.text, 'Turn this transcript into notes.');
+		assert.equal(blocks.at(-1)!.text, 'Turn it into notes.');
 	});
 
 	for (const start of ['/compact', '/help', '!touch x', '# remember this', '&', 'ultrathink']) {

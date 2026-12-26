@@ -4,10 +4,12 @@
  */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
 export type Block =
-	| { text: string }
+	/** `slowly`: a few letters at a time, with so many milliseconds between them. */
+	| { text: string; slowly?: number }
 	| { tool: string; input: Record<string, unknown> }
 	/** An HTTP error instead of an answer. */
 	| { status: number; type: string };
@@ -94,8 +96,8 @@ export async function startFakeClaude(script: Script, port = 0) {
 				usage: { input_tokens: 1000, output_tokens: 1 }
 			}
 		});
-		blocks.forEach((block, index) => {
-			if ('status' in block) return;
+		for (const [index, block] of blocks.entries()) {
+			if ('status' in block) continue;
 			const isTool = 'tool' in block;
 			send('content_block_start', {
 				index,
@@ -108,14 +110,17 @@ export async function startFakeClaude(script: Script, port = 0) {
 						}
 					: { type: 'text', text: '' }
 			});
-			send('content_block_delta', {
-				index,
-				delta: isTool
-					? { type: 'input_json_delta', partial_json: JSON.stringify(block.input) }
-					: { type: 'text_delta', text: block.text }
-			});
+			if (isTool) {
+				const partial_json = JSON.stringify(block.input);
+				send('content_block_delta', { index, delta: { type: 'input_json_delta', partial_json } });
+			} else {
+				for (const text of block.slowly ? block.text.match(/[^]{1,12}/g)! : [block.text]) {
+					send('content_block_delta', { index, delta: { type: 'text_delta', text } });
+					if (block.slowly) await sleep(block.slowly);
+				}
+			}
 			send('content_block_stop', { index });
-		});
+		}
 		send('message_delta', {
 			delta: {
 				stop_reason: blocks.some((block) => 'tool' in block) ? 'tool_use' : 'end_turn',
@@ -138,7 +143,7 @@ export async function startFakeClaude(script: Script, port = 0) {
 
 export type FakeClaude = Awaited<ReturnType<typeof startFakeClaude>>;
 
-// `node fake-claude.ts <port>`: writes one note, for the image's smoke test
+// `node fake-claude.ts <port>`: writes one note and answers one question, for the image's smoke test
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
 	const note =
 		'---\ntags:\n  - inbox\n---\n\n# Smoke note\n\nkept words\n\n## 🔗 Related\n\nNone yet.\n';
@@ -151,7 +156,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
 		[{ tool: 'Write', input: { file_path: '/state/program/planted.md', content: note } }],
 		[{ tool: 'Write', input: { file_path: 'inbox/smoke-note.md', content: note } }]
 	);
+	const answer = 'Porcelain [[projects/kitchen/kitchen-renovation.md]], not [[/etc/passwd]].';
+	const asked = steps(
+		[{ tool: 'Skill', input: { skill: 'secondbrain:answer-from-vault' } }],
+		[{ tool: 'Write', input: { file_path: 'inbox/from-ask.md', content: note } }],
+		[{ tool: 'Read', input: { file_path: '/etc/passwd' } }],
+		[{ tool: 'Read', input: { file_path: 'projects/kitchen/kitchen-renovation.md' } }],
+		[{ text: `<answer>${answer}</answer>` }]
+	);
 	await startFakeClaude((turn) => {
+		if (turn.body.includes('Answer this question from the notes.')) {
+			for (const result of turn.results) console.log(`ask ${turn.n}: ${JSON.stringify(result)}`);
+			return asked(turn);
+		}
 		// for the smoke test to see that none of them got anything
 		for (const result of turn.results) console.log(`${turn.n}: ${JSON.stringify(result)}`);
 		return script(turn);

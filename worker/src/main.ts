@@ -1,12 +1,14 @@
-/** The notes worker's process. With PORT set (the image sets it) it answers /healthz and /readyz. */
+/** The worker's process: it writes notes and answers questions. With PORT set (the image sets it) it answers /healthz and /readyz. */
 import { createServer } from 'node:http';
 import { createDb } from '../../app/src/lib/server/db/index.ts';
+import { createLoops } from './loops.ts';
 import { ensureProgram } from './program.ts';
+import { answerQuestions } from './questions.ts';
 import { readSettings } from './settings.ts';
 import { reason, work } from './worker.ts';
 
 const settings = readSettings(process.env);
-const { db, pool } = createDb(settings.databaseUrl, { connectionLimit: 3 });
+const { db, pool } = createDb(settings.databaseUrl, { connectionLimit: 6 });
 const stop = new AbortController();
 for (const name of ['SIGTERM', 'SIGINT']) {
 	process.once(name, () => {
@@ -17,16 +19,18 @@ for (const name of ['SIGTERM', 'SIGINT']) {
 	});
 }
 
-/** Silent for this long means stuck: the loop beats every few seconds, a job every lease/4. */
-const STUCK_MS = 120_000;
-let beat = Date.now();
+const { signal } = stop;
+const loops = createLoops({
+	notes: (beat) => work({ db, settings, signal, beat }),
+	questions: (beat) => answerQuestions({ db, settings, signal, beat })
+});
 /** Installing has its own time limits, and may take long on a slow network. */
 let installing = false;
-// /healthz: the loop is alive (the database may be down).
+// /healthz: both loops are alive (the database may be down).
 // /readyz: Claude Code is installed and the database answers too.
 const health = settings.port
 	? createServer(async (req, res) => {
-			let ok = installing || Date.now() - beat < STUCK_MS;
+			let ok = installing || loops.alive();
 			if (req.url === '/readyz') {
 				ok &&= !installing;
 				ok &&= await db.execute('select 1').then(
@@ -48,12 +52,12 @@ try {
 		settings.program = await ensureProgram({
 			programDir: settings.programDir,
 			source: settings.pluginDir,
-			signal: stop.signal
+			signal
 		});
-		beat = Date.now();
-		installing = false;
 	}
-	await work({ db, settings, signal: stop.signal, beat: () => (beat = Date.now()) });
+	const running = loops.run(signal);
+	installing = false;
+	await running;
 } catch (err) {
 	console.error(`[worker] stopped by ${reason(err)}`);
 	process.exitCode = 1;
