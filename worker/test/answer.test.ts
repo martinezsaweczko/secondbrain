@@ -119,6 +119,11 @@ describe('the format', () => {
 		assert.ok(Date.now() - started < 5000);
 	});
 
+	it('shows an excerpt without its emphasis', () => {
+		const { excerpt } = sourceOf('a.md', 'The boat *Garza* is 3 * 4 m', 'the boat [1]', 1);
+		assert.equal(excerpt, 'The boat Garza is 3 * 4 m');
+	});
+
 	it('finds the words in the middle of a very long paragraph', () => {
 		const note = `# T\n${'relleno sin nada. '.repeat(400)}La llave la tiene Marta. ${'Otra cosa. '.repeat(400)}`;
 		assert.match(sourceOf('a.md', note, 'Marta tiene la llave [1]', 1).excerpt, /Marta/);
