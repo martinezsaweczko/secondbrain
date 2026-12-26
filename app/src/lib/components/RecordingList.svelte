@@ -3,11 +3,11 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
-	import { discardTake, local, upload, type LocalTake } from '#lib/client/takes.svelte.ts';
+	import { local } from '#lib/client/takes.svelte.ts';
 	import { duration } from '#lib/recording.ts';
 	import type { Item } from '#lib/server/recordings/view.ts';
 	import { strings } from '#lib/strings.ts';
-	import Confirm from './Confirm.svelte';
+	import HeldTake from './HeldTake.svelte';
 	import Icon from './Icon.svelte';
 	import LocalTime from './LocalTime.svelte';
 	import Writing from './Writing.svelte';
@@ -54,8 +54,6 @@
 		texts: t.textsOnly
 	};
 
-	let discarding = $state<LocalTake | null>(null);
-
 	const href = (id: string) => resolve('/(save)/r/[id]', { id });
 	const current = (id: string) => (page.params.id === id ? ('page' as const) : undefined);
 	const name = (i: Item) =>
@@ -95,22 +93,7 @@
 
 		{#if group === 'uploading'}
 			<ul class="sheet">
-				{#each uploading as take (take.id)}
-					<li class="need">
-						<strong class="whole">{t.recording(duration(take.seconds))}</strong>
-						<div
-							class="whole meter"
-							role="progressbar"
-							aria-label={t.progress}
-							aria-valuemin="0"
-							aria-valuemax="100"
-							aria-valuenow={take.progress}
-						>
-							<i style:width="{take.progress}%"></i>
-						</div>
-						<p class="small whole">{t.keepOpen}</p>
-					</li>
-				{/each}
+				{#each uploading as take (take.id)}<HeldTake {take} />{/each}
 			</ul>
 		{:else if group === 'working'}
 			<ul class="sheet">
@@ -142,30 +125,7 @@
 			</ul>
 		{:else if group === 'needs'}
 			<ul class="sheet">
-				{#each held as take (take.id)}
-					{@const time = duration(take.seconds)}
-					<li class="need">
-						{#if take.state === 'interrupted'}
-							<strong class="whole">{strings.recording.stoppedAt(time)}</strong>
-							<span class="whole st err"><Icon name="alert" size={17} />{t.uploadFailed}</span>
-						{:else}
-							<strong class="whole">{t.recording(time)}</strong>
-							<span class="whole st err" role="alert">
-								<Icon name="alert" size={17} />{t.uploadFailed}
-							</span>
-							{#if take.problem}<p class="small whole">{take.problem}</p>{/if}
-						{/if}
-						<p class="small whole">{t.safe}</p>
-						<div class="acts">
-							<button type="button" class="btn save sm" onclick={() => upload(take.id)}>
-								{take.state === 'interrupted' ? strings.recording.keep(time) : t.tryAgain}
-							</button>
-							<button type="button" class="btn sm danger" onclick={() => (discarding = take)}>
-								{t.discard}
-							</button>
-						</div>
-					</li>
-				{/each}
+				{#each held as take (take.id)}<HeldTake {take} />{/each}
 				{#each needy as i (i.id)}
 					<li class="need">
 						{@render title(i)}
@@ -217,21 +177,3 @@
 		{/if}
 	</section>
 {/each}
-
-{#if discarding}
-	{@const d = strings.review.confirm}
-	{@const id = discarding.id}
-	<Confirm title={d.title} text={t.discardLocal} no={d.no} onno={() => (discarding = null)}>
-		{#snippet yes()}
-			<button
-				type="button"
-				class="btn danger"
-				onclick={() => {
-					// first: `id` is read from `discarding`
-					void discardTake(id);
-					discarding = null;
-				}}>{d.yes}</button
-			>
-		{/snippet}
-	</Confirm>
-{/if}

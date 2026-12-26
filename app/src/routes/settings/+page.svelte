@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import BackBar from '#lib/components/BackBar.svelte';
 	import PageHead from '#lib/components/PageHead.svelte';
 	import Shell from '#lib/components/Shell.svelte';
@@ -14,7 +15,12 @@
 <PageHead title={t.title} />
 
 <Shell>
-	{#snippet header()}<BackBar to="/(save)" label={strings.nav.home} />{/snippet}
+	{#snippet header()}
+		<BackBar
+			to={page.url.searchParams.get('from') === 'ask' ? '/ask' : '/(save)'}
+			label={strings.nav.home}
+		/>
+	{/snippet}
 	<h1 class="t1" tabindex="-1">{t.title}</h1>
 
 	{#if data.waiting !== null}

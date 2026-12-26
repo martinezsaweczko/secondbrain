@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { recorder } from '#lib/client/recorder.svelte.ts';
+	import { askTake, recorder } from '#lib/client/recorder.svelte.ts';
 	import { discardTake, local, upload } from '#lib/client/takes.svelte.ts';
 	import { duration } from '#lib/recording.ts';
 	import { strings } from '#lib/strings.ts';
@@ -14,22 +14,32 @@
 		screen.kind === 'interrupted' ? local.takes.find((t) => t.id === screen.id) : undefined
 	);
 	let confirming = $state(false);
+	const question = $derived(screen.purpose === 'question');
 	const close = () => (recorder.screen = null);
 	const focus = (node: HTMLElement) => node.focus({ preventScroll: true });
 </script>
 
 <header class="top has-back">
-	<a class="iconbtn back" href={resolve('/(save)')} aria-label={strings.nav.back} onclick={close}>
+	<a
+		class="iconbtn back"
+		href={question ? resolve('/ask') : resolve('/(save)')}
+		aria-label={strings.nav.back}
+		onclick={close}
+	>
 		<Icon name="back" size={24} />
 	</a>
 	<strong>{strings.microphone.bar}</strong>
 	{#if screen.kind === 'interrupted'}
 		<span class="grow"></span>
-		<span class="badge"><Icon name="mic" size={18} />{strings.dock.save}</span>
+		{#if question}
+			<span class="badge ask"><Icon name="bubble" size={18} />{strings.dock.ask}</span>
+		{:else}
+			<span class="badge"><Icon name="mic" size={18} />{strings.dock.save}</span>
+		{/if}
 	{/if}
 </header>
 
-{#if screen.kind !== 'interrupted'}
+{#if screen.kind !== 'interrupted' && screen.kind !== 'sending'}
 	{@const t = strings.microphone[screen.kind]}
 	<div class="main stack">
 		<div class="alert" role="alert">
@@ -50,12 +60,13 @@
 	<div class="bar">
 		<button
 			type="button"
-			class="btn save"
+			class={['btn', question ? 'ask' : 'save']}
 			onclick={() => {
+				if (question) return askTake(take.id);
 				// first: `take` is read from the screen that close() removes
 				void upload(take.id);
 				close();
-			}}>{strings.recording.keep(time)}</button
+			}}>{question ? strings.recording.askWith(time) : strings.recording.keep(time)}</button
 		>
 		<button type="button" class="btn danger" onclick={() => (confirming = true)}>
 			{strings.review.discard}

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { enhance, type SubmitFunction } from '$app/forms';
+	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { untrack } from 'svelte';
 	import { draftOf, dropDraft, keepDraft } from '#lib/client/drafts.ts';
@@ -27,7 +28,7 @@
 	let confirming = $state(false);
 
 	/** Stays on the screen, text and all, when the request does not get through. */
-	const send: SubmitFunction = ({ formData }) => {
+	const send: SubmitFunction = ({ formData, action }) => {
 		// so that "tomorrow" in the text is this person's tomorrow
 		formData.set('timezone', Intl.DateTimeFormat().resolvedOptions().timeZone);
 		sending = true;
@@ -40,7 +41,11 @@
 			else if (result.type === 'failure') problem = String(result.data?.message ?? '');
 			else {
 				dropDraft(id);
-				await update();
+				// asked instead: this page is gone, so Back must not lead to it
+				if (action.search === '?/ask' && result.type === 'redirect') {
+					// eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's address
+					await goto(result.location, { replaceState: !home });
+				} else await update();
 			}
 		};
 	};
@@ -112,6 +117,18 @@
 			lang={open.language}
 			bind:value={text}
 			oninput={() => keepDraft(open.id, text, open.transcript)}></textarea>
+		{#if open.notes.owner}
+			<p class="small">
+				{strings.review.meantToAsk}
+				<button
+					type="submit"
+					class="textbtn"
+					form="save"
+					formaction="{href}?/ask"
+					disabled={sending || !text.trim()}>{strings.review.askInstead}</button
+				>
+			</p>
+		{/if}
 	</div>
 	<form class="bar" id="save" method="POST" action="{href}?/save" use:enhance={send}>
 		<p class="small soft" id="consequence">

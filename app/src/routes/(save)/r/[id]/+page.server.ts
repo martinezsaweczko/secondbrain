@@ -4,7 +4,9 @@ import { db } from '#lib/server/db/app.ts';
 import { validTimezone } from '#lib/server/notes/owner.ts';
 import { createNotes, discardText, editText, getNotes, undoNotes } from '#lib/server/notes/repo.ts';
 import { notesView, ownsVault } from '#lib/server/notes/view.ts';
-import { requireUser } from '#lib/server/recordings/guard.ts';
+import { askInstead, get as getQuestion } from '#lib/server/questions/repo.ts';
+import { requireUser, requireVault } from '#lib/server/recordings/guard.ts';
+import { MAX_QUESTION } from '#lib/server/recordings/queue.ts';
 import { approve, discard, get, retry, type Outcome } from '#lib/server/recordings/repo.ts';
 import { detail } from '#lib/server/recordings/view.ts';
 import { strings } from '#lib/strings.ts';
@@ -15,8 +17,12 @@ export const load: PageServerLoad = async ({ locals, params, depends }) => {
 	const user = requireUser(locals);
 	depends('app:recordings');
 	const row = await get(db(), user.id, params.id);
+	// asked instead, or recorded as a question: it has a page of its own
+	if (row?.purpose !== 'note' && (await getQuestion(db(), user.id, params.id))) {
+		redirect(303, `/ask/${params.id}`);
+	}
 	// someone else's and one that never existed answer alike
-	if (!row) error(404, 'Not found');
+	if (row?.purpose !== 'note') error(404, 'Not found');
 	const notes = row.state === 'approved' ? await getNotes(db(), user.id, params.id) : null;
 	return { open: detail(row, notesView(notes, ownsVault(user), config().vaultName)) };
 };
@@ -27,23 +33,19 @@ function done(outcome: Outcome, to: string) {
 	redirect(303, to);
 }
 
-/** For the owner of the vault only: nobody else's text may start or undo anything in it. */
-function requireVault(locals: App.Locals) {
-	const user = requireUser(locals);
-	if (!ownsVault(user)) error(403, 'No vault');
-	return user;
-}
-
 const here = (id: string) => `/r/${id}`;
+
+/** The transcript as sent. Browsers send form line breaks as CRLF. */
+const textOf = (form: FormData) =>
+	String(form.get('transcript') ?? '')
+		.replace(/\r\n/g, '\n')
+		.trim();
 
 export const actions: Actions = {
 	save: async ({ request, locals, params }) => {
 		const user = requireUser(locals);
 		const form = await request.formData();
-		// browsers send form line breaks as CRLF
-		const text = String(form.get('transcript') ?? '')
-			.replace(/\r\n/g, '\n')
-			.trim();
+		const text = textOf(form);
 		if (!text) return fail(400, { message: strings.review.empty });
 		if (text.length > MAX_TRANSCRIPT) return fail(400, { message: strings.review.tooLong });
 		// read here, not in the page: what the page showed may be old
@@ -52,6 +54,16 @@ export const actions: Actions = {
 			await approve(db(), config().recordingsDir, user.id, params.id, text, undefined, notes),
 			notes ? here(params.id) : '/?done=saved'
 		);
+	},
+	ask: async ({ request, locals, params }) => {
+		const user = requireVault(locals);
+		const form = await request.formData();
+		const text = textOf(form).toWellFormed();
+		if (!text) return fail(400, { message: strings.review.empty });
+		// refused, not cut: the recording goes, and the rest of its text would go with it
+		if ([...text].length > MAX_QUESTION) return fail(400, { message: strings.review.tooLongToAsk });
+		const timezone = validTimezone(form.get('timezone'));
+		return done(await askInstead(db(), user.id, params.id, text, timezone), `/ask/${params.id}`);
 	},
 	discard: async ({ locals, params }) => {
 		const user = requireUser(locals);

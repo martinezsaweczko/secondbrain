@@ -16,6 +16,12 @@
 	--t-on-save-field: #ffffff;
 	--t-save-key: #ffffff;
 	--t-on-save-key: #0b4dbf;
+	--t-ask: #f5b81c;
+	--t-on-ask: #221800;
+	--t-ask-field: #f5b81c;
+	--t-on-ask-field: #221800;
+	--t-ask-key: #221800;
+	--t-on-ask-key: #ffd35c;
 	--t-error: #b3201a;
 	--t-error-tint: #fbe7e5;
 	--sat: env(safe-area-inset-top, 0px);
@@ -39,6 +45,12 @@
 		--t-on-save-field: #e6eeff;
 		--t-save-key: #8db6ff;
 		--t-on-save-key: #06183f;
+		--t-ask: #f5c443;
+		--t-on-ask: #221800;
+		--t-ask-field: #3a2b06;
+		--t-on-ask-field: #fff0c7;
+		--t-ask-key: #f5c443;
+		--t-on-ask-key: #221800;
 		--t-error: #ff9a91;
 		--t-error-tint: #3a1c1a;
 	}
@@ -1031,10 +1043,6 @@
 	.shell.is-recording > .pane {
 		visibility: hidden;
 	}
-	.switch label.off {
-		opacity: 0.6;
-	}
-
 	@media (min-width: 761px) {
 		.phone-only {
 			display: none;
@@ -1181,6 +1189,251 @@
 		}
 		.rec .after p + p {
 			display: none;
+		}
+	}
+}
+
+/* ---------- Ask: your words stay on the yellow ---------- */
+@layer components {
+	.btn.ask {
+		background: var(--t-ask);
+		color: var(--t-on-ask);
+		border-color: transparent;
+	}
+	.badge.ask {
+		background: var(--t-ask);
+		color: var(--t-on-ask);
+	}
+	@media (hover: hover) {
+		.btn.ask:hover:not(:disabled) {
+			background: color-mix(in srgb, var(--t-ask) 88%, var(--t-on-ask));
+		}
+	}
+	.dock.ask {
+		--key: var(--t-ask-key);
+		--on-key: var(--t-on-ask-key);
+		background: var(--t-ask-field);
+		color: var(--t-on-ask-field);
+	}
+	.dock.ask .key {
+		border-bottom-left-radius: 18px;
+	}
+	.alert .acts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 14px;
+	}
+	.askbox {
+		position: relative;
+	}
+	.askbox .edit {
+		min-height: 150px;
+		padding-bottom: 70px;
+		field-sizing: content;
+		font-size: 20px;
+		line-height: 1.4;
+	}
+	.askbox .edit::placeholder {
+		color: var(--t-ink-soft);
+		opacity: 1;
+	}
+	.askbox .btn {
+		position: absolute;
+		right: 12px;
+		bottom: 12px;
+	}
+	.qhead {
+		flex: none;
+		padding-bottom: 20px;
+	}
+	.qhead > .t1,
+	.q {
+		margin: 4px 20px 0;
+	}
+	.q {
+		max-height: 38dvh;
+		overflow: auto;
+		font: 700 26px/1.15 var(--font-display);
+		letter-spacing: -0.01em;
+		text-wrap: balance;
+		overflow-wrap: anywhere;
+		white-space: pre-line;
+	}
+	.voice {
+		margin-bottom: 18px;
+	}
+	.alert + .voice {
+		margin-top: 18px;
+	}
+	.bar > .contents > .first {
+		flex: 1;
+	}
+	.answer {
+		padding-top: 14px;
+		font-size: 18px;
+		line-height: 1.5;
+		overflow-wrap: anywhere;
+	}
+	.answer p {
+		white-space: pre-line;
+	}
+	.answer > * + * {
+		margin-top: 12px;
+	}
+	.answer :is(ul, ol) {
+		padding-left: 24px;
+	}
+	.answer ul {
+		list-style: disc;
+	}
+	.answer ol {
+		list-style: decimal;
+	}
+	.answer li + li {
+		margin-top: 6px;
+	}
+	.stack > .replied > .answer {
+		padding-top: 0;
+	}
+	.sources {
+		padding-top: 26px;
+	}
+	.cite {
+		display: inline-grid;
+		place-items: center;
+		min-width: 22px;
+		height: 22px;
+		padding: 0 5px;
+		border-radius: 7px;
+		background: var(--t-shelf);
+		color: var(--t-ink);
+		font-size: 14px;
+		font-weight: 600;
+		text-decoration: none;
+	}
+	.src {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
+		gap: 2px 12px;
+		align-items: start;
+		padding: 13px 0;
+		color: inherit;
+		text-decoration: none;
+		overflow-wrap: anywhere;
+	}
+	.src .x {
+		grid-column: 2 / -1;
+		font-size: 15px;
+		line-height: 1.4;
+		color: var(--t-ink-soft);
+	}
+	.src > svg {
+		grid-column: 3;
+		grid-row: 1;
+		margin-top: 2px;
+	}
+
+	@media (max-width: 760px) {
+		.switch.not-phone {
+			display: none;
+		}
+		.qhead {
+			--t-focus: currentColor;
+			--t-shelf: transparent;
+			border-radius: 0 0 28px 28px;
+			background: var(--t-ask-field);
+			color: var(--t-on-ask-field);
+		}
+		.q.long {
+			font-size: 20px;
+			line-height: 1.25;
+		}
+		/* from Stop to the answer the whole phone stays yellow */
+		.flood {
+			--t-ground: var(--t-ask-field);
+			--t-ink: var(--t-on-ask-field);
+			--t-ink-soft: var(--t-on-ask-field);
+			--t-control: var(--t-on-ask-field);
+			--t-save: var(--t-on-ask-field);
+			--t-line: transparent;
+			--t-shelf: transparent;
+			--t-focus: currentColor;
+			background: var(--t-ask-field);
+			color: var(--t-on-ask-field);
+		}
+		.flood .q:not(.long) {
+			font-size: 36px;
+			line-height: 1.08;
+		}
+		.flood .meter {
+			box-shadow: inset 0 0 0 1px currentColor;
+		}
+	}
+	@media (max-width: 360px) {
+		.bar.tight .btn {
+			padding-inline: 12px;
+		}
+	}
+	@media (max-height: 700px) and (max-width: 760px) {
+		.q {
+			max-height: 30dvh;
+		}
+		.flood .q:not(.long) {
+			font-size: 28px;
+		}
+	}
+	@media (min-width: 761px) {
+		.qhead {
+			padding-bottom: 0;
+		}
+		.qhead > .t1 {
+			margin: 8px 40px 0;
+		}
+		.q {
+			width: fit-content;
+			max-width: min(720px, calc(100% - 80px));
+			margin: 8px 40px 8px;
+			padding: 16px 22px 18px;
+			border-radius: 28px 28px 28px 6px;
+			background: var(--t-ask-field);
+			color: var(--t-on-ask-field);
+			font-size: 32px;
+		}
+		.q.long {
+			font-size: 20px;
+			line-height: 1.3;
+		}
+		.bar > .contents > .first {
+			flex: 0 1 260px;
+		}
+		.voice {
+			margin-top: 10px;
+		}
+		.asking {
+			max-width: 760px;
+		}
+		.askbox .edit {
+			min-height: 52dvh;
+			padding: 22px 24px 84px;
+			font-size: 26px;
+		}
+		.narrow {
+			max-width: 640px;
+		}
+		.replied {
+			max-width: 660px;
+		}
+	}
+	@media (min-width: 980px) {
+		.replied.has-sources {
+			display: grid;
+			grid-template-columns: minmax(0, 1.25fr) minmax(260px, 1fr);
+			gap: 56px;
+			max-width: 1040px;
+		}
+		.replied .sources {
+			padding-top: 14px;
 		}
 	}
 }

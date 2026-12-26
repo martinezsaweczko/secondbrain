@@ -1,3 +1,5 @@
+import type { Purpose } from '#lib/server/db/schema.ts';
+
 /**
  * Recordings kept on this device until the server has them: a row per take and its audio in
  * pieces, written while recording. Each take carries whose it is.
@@ -13,7 +15,13 @@ export interface Take {
 	levels: string;
 	/** `recording` with no tab holding its lock means the tab died mid-way. */
 	state: 'recording' | 'interrupted' | 'ready';
+	/** Chosen before recording and never changed. Takes kept by an older version have none: notes. */
+	purpose?: Purpose;
+	/** The person's when they spoke, for a question. */
+	timezone?: string;
 }
+
+export const isQuestion = (take: Pick<Take, 'purpose'>) => take.purpose === 'question';
 
 interface Piece {
 	take: string;

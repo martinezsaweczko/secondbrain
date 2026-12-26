@@ -3,6 +3,9 @@
 		mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
 		bubble:
 			'<path d="M4 20v-8a8 8 0 1 1 8 8H4Z"/><path d="M9.8 10a2.3 2.3 0 1 1 3.3 2.1c-.8.4-1.1.9-1.1 1.6M12 16.3v.1"/>',
+		ask: '<path d="M9.2 9.2a2.9 2.9 0 1 1 4.3 2.6c-1 .6-1.5 1.1-1.5 2.2M12 17.4v.1"/>',
+		lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+		search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>',
 		back: '<path d="m14.5 5-7 7 7 7"/>',
 		check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 		alert: '<path d="M12 8v5M12 16.4v.1"/><circle cx="12" cy="12" r="9"/>',

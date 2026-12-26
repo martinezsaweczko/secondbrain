@@ -5,9 +5,9 @@ import type { Notes } from './repo.ts';
 
 export const ownsVault = (user: { email: string }) => user.email === config().vaultOwner;
 
-/** Opens the note in the Obsidian app. */
+/** Opens the note in the Obsidian app. An empty folder is the top of the vault. */
 export const obsidianLink = (vault: string, folder: string, file: string) =>
-	`obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(`${folder}/${file.replace(/\.md$/, '')}`)}`;
+	`obsidian://open?vault=${encodeURIComponent(vault)}&file=${encodeURIComponent(`${folder && `${folder}/`}${file.replace(/\.md$/, '')}`)}`;
 
 export function notesView(found: Notes | null, owner: boolean, vaultName: string | null) {
 	// left from when this person had the vault: nobody will finish it

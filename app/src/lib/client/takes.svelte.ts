@@ -4,9 +4,17 @@
  */
 import { invalidate } from '$app/navigation';
 import { resolve } from '$app/paths';
-import { thinLevels } from '#lib/recording.ts';
+import { thinLevels, UUID } from '#lib/recording.ts';
 import { strings } from '#lib/strings.ts';
-import { audioOf, putTake, removeStrayPieces, removeTake, takesOf, type Take } from './device.ts';
+import {
+	audioOf,
+	isQuestion,
+	putTake,
+	removeStrayPieces,
+	removeTake,
+	takesOf,
+	type Take
+} from './device.ts';
 
 export interface LocalTake extends Take {
 	progress: number | null;
@@ -67,9 +75,13 @@ export async function openTakes(userId: number | null) {
 	}
 }
 
-/** Takes the server turns out to have: the answer to an upload was lost on the way. */
+/**
+ * Notes the server turns out to have: the answer to an upload was lost on the way. A question
+ * stays: sending it again is how the phone learns where its answer is.
+ */
 export async function forget(known: string[]) {
-	for (const take of local.takes.filter((t) => t.progress === null && known.includes(t.id))) {
+	const there = (t: LocalTake) => t.progress === null && !isQuestion(t) && known.includes(t.id);
+	for (const take of local.takes.filter(there)) {
 		drop(take.id);
 		await removeTake(take.id).catch(() => {});
 	}
@@ -125,10 +137,13 @@ export async function deleteAll(userId: number): Promise<number> {
 
 /** Uploads under way, so that asking again waits for the same one. */
 // eslint-disable-next-line svelte/prefer-svelte-reactivity -- nothing on screen reads it
-const sending = new Map<string, Promise<void>>();
+const sending = new Map<string, Promise<string | null>>();
 
-/** Sends a take; also how an interrupted one is kept. */
-export function upload(id: string): Promise<void> {
+/**
+ * Sends a take; also how an interrupted one is kept. Returns the server's id for it, or null when
+ * it did not get through.
+ */
+export function upload(id: string): Promise<string | null> {
 	let going = sending.get(id);
 	if (!going) {
 		going = start(id).finally(() => sending.delete(id));
@@ -137,44 +152,48 @@ export function upload(id: string): Promise<void> {
 	return going;
 }
 
-async function start(id: string) {
+async function start(id: string): Promise<string | null> {
 	const take = find(id);
-	if (!take || take.progress !== null) return;
+	if (!take || take.progress !== null) return null;
 	take.progress = 0;
 	take.problem = null;
 	take.state = 'ready';
 	const run = () => send(take);
 	// one tab at a time; the server would still store it once
-	await (navigator.locks ? navigator.locks.request(lockName('upload', id), run) : run());
+	return navigator.locks ? navigator.locks.request(lockName('upload', id), run) : run();
 }
 
-async function send(take: LocalTake) {
-	const { id, userId, recordedAt, mime, seconds, levels, state } = take;
-	const stored = { id, userId, recordedAt, mime, seconds, levels, state };
+async function send(take: LocalTake): Promise<string | null> {
+	const { id, userId, recordedAt, mime, seconds, levels, state, purpose, timezone } = take;
+	const stored = { id, userId, recordedAt, mime, seconds, levels, state, purpose, timezone };
 	try {
 		await putTake(stored).catch(() => {});
 		const audio = memory.get(take.id) ?? (await audioOf(take));
 		if (!audio.size) throw new Error('empty');
-		const status = await post(take, audio);
-		if (status !== 200) {
-			take.problem = problem(status);
-			return;
+		const sent = await post(take, audio);
+		// without an id something in between answered, not the server
+		if (sent.status !== 200 || !sent.id) {
+			take.problem = problem(sent.status, isQuestion(take));
+			return null;
 		}
 		// show the server's copy before removing this one
-		await invalidate('app:recordings');
+		if (!isQuestion(take)) await invalidate('app:recordings');
 		await discardTake(take.id);
-		say(strings.list.uploaded);
+		if (!isQuestion(take)) say(strings.list.uploaded);
+		return sent.id;
 	} catch {
 		take.problem = strings.list.problems.device;
+		return null;
 	} finally {
 		take.progress = null;
 	}
 }
 
-function problem(status: number) {
+function problem(status: number, question: boolean) {
 	const t = strings.list.problems;
 	if (status === 0) return t.network;
 	if (status === 401) return t.signedOut;
+	if (status === 403 && question) return t.noVault;
 	if (status === 403 || status === 409) return t.otherAccount;
 	if (status === 413) return t.tooLarge;
 	if (status === 415) return t.notAudio;
@@ -182,9 +201,18 @@ function problem(status: number) {
 	return t.server;
 }
 
+function idIn(answer: string): string | null {
+	try {
+		const { id } = JSON.parse(answer) as { id?: unknown };
+		return typeof id === 'string' && UUID.test(id) ? id : null;
+	} catch {
+		return null;
+	}
+}
+
 /** XMLHttpRequest, because fetch cannot say how much of a body has gone. */
 function post(take: LocalTake, audio: Blob) {
-	return new Promise<number>((done) => {
+	return new Promise<{ status: number; id: string | null }>((done) => {
 		const xhr = new XMLHttpRequest();
 		xhr.open('POST', resolve('/api/recordings'));
 		xhr.setRequestHeader('content-type', take.mime.split(';')[0]);
@@ -193,6 +221,8 @@ function post(take: LocalTake, audio: Blob) {
 		xhr.setRequestHeader('x-seconds', String(Math.round(take.seconds)));
 		xhr.setRequestHeader('x-recorded-at', take.recordedAt);
 		xhr.setRequestHeader('x-levels', thinLevels(take.levels));
+		xhr.setRequestHeader('x-purpose', isQuestion(take) ? 'question' : 'note');
+		if (take.timezone) xhr.setRequestHeader('x-timezone', take.timezone);
 		xhr.upload.onprogress = (e) => {
 			if (e.lengthComputable) take.progress = Math.round((e.loaded / e.total) * 100);
 		};
@@ -205,7 +235,7 @@ function post(take: LocalTake, audio: Blob) {
 		xhr.upload.addEventListener('progress', watch);
 		xhr.onloadend = () => {
 			clearTimeout(stall);
-			done(xhr.status);
+			done({ status: xhr.status, id: idIn(xhr.responseText) });
 		};
 		watch();
 		xhr.send(audio);
