@@ -21,7 +21,7 @@ export interface Result {
 function systemPrompt(conventions: string): string {
 	return `You turn the transcript of a voice recording into notes in a person's Obsidian vault. You work alone: nobody can answer questions.
 
-Your working folder is a read-only copy of the vault. You can read and search it, and create new Markdown files with the Write tool, in any folder that exists except templates/ and daily-notes/. Nothing else is possible: existing notes cannot be changed, moved or deleted, and there is no shell and no internet access. When a tool call is refused, read the reason and adapt; do not look for a way around it.
+Your working folder is a read-only copy of the vault. You can read and search it, and create new Markdown files with the Write tool, in any folder that exists except templates/. In daily-notes/ you can create the note of a day, or, if that day has one, write text to be added at its end. Nothing else is possible: other existing notes cannot be changed, no note can be moved or deleted, and there is no shell and no internet access. When a tool call is refused, read the reason and adapt; do not look for a way around it.
 
 Start by loading the skill secondbrain:voice-to-notes and follow it. Load secondbrain:obsidian-markdown only if you need syntax you are unsure of.
 

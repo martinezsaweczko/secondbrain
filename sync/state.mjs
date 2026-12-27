@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isDaily } from './rules.mjs';
 
 export const VAULT = process.env.VAULT_DIR || '/vault';
 export const STATE = process.env.STATE_DIR || '/state';
@@ -62,5 +63,40 @@ export const createdHere = () => lines('created');
  */
 export function undoneHere() {
 	const undone = lines('undone');
-	return (file, hash) => undone.has(`${hash} ${file}`);
+	const grew = grewHere();
+	return (file, hash) =>
+		undone.has(`${hash} ${file}`) ||
+		// what was added to it was taken out first, and Obsidian Sync may not know that yet
+		(isDaily(file) &&
+			[...undone].some((line) => line.slice(65) === file && grew(file, line.slice(0, 64), hash)));
+}
+
+/**
+ * Did the worker make `now` out of `before`, in one or more steps, by adding text to this daily note
+ * or by Undo of that? It writes each step down before it takes it. An older copy of the note does not
+ * pass, because no step leads from the newer text to it.
+ */
+export function grewHere() {
+	const steps = new Map();
+	for (const line of lines('added')) {
+		const [, after, before, file] = /^([0-9a-f]{64}) ([0-9a-f]{64}) \S+ (.+)$/.exec(line) ?? [];
+		if (!file) continue;
+		const from = `${after} ${file}`;
+		steps.set(from, [...(steps.get(from) ?? []), before]);
+	}
+	return (file, now, before) => {
+		if (!isDaily(file)) return false;
+		const seen = new Set();
+		const next = [now];
+		while (next.length) {
+			const hash = next.pop();
+			if (seen.has(hash)) continue;
+			seen.add(hash);
+			for (const older of steps.get(`${hash} ${file}`) ?? []) {
+				if (older === before) return true;
+				next.push(older);
+			}
+		}
+		return false;
+	};
 }

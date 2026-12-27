@@ -50,11 +50,13 @@ sync_vault() {
 		apply_mode pull-only
 		node "$HERE/guard.mjs" check --before-download
 		node "$HERE/guard.mjs" backup
+		node "$HERE/guard.mjs" keep
 		ob sync --path "$VAULT_DIR" &
 		download=$!
 		trap 'kill "$download"; wait "$download"; exit 143' TERM INT
 		wait "$download"
 		trap - TERM INT
+		node "$HERE/guard.mjs" restore
 		node "$HERE/guard.mjs" check
 		export SYNC_GATE=inbox
 	fi

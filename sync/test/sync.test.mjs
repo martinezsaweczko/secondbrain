@@ -451,3 +451,98 @@ test('own notes: a line that was cut off does not spoil the next one', () => {
 	write('projects/new.md', 'new');
 	assert.equal(send([upload('projects/new.md')]).status, 0);
 });
+
+// ---- daily notes, which the worker adds to ----
+
+const DAY = 'daily-notes/2026-12-26.md';
+const added = (...steps) => {
+	mkdirSync(path.join(vault, '.secondbrain'), { recursive: true });
+	const lines = steps.map(([after, before, file = DAY]) => `\n${sha256(after)} ${sha256(before)} add:x ${file}\n`);
+	appendFileSync(path.join(vault, '.secondbrain/added'), lines.join(''));
+};
+const serverHas = (file, text) => database((db) => know(db, file, sha256(text)));
+const dailyNotes = () => readdirSync(path.join(vault, 'daily-notes')).sort();
+const download = (file, text) => ({ FAKE_DOWNLOAD: JSON.stringify([path.join(vault, file), text]) });
+
+test('daily notes: text added in several steps may leave, and Undo of it', () => {
+	serverHas(DAY, 'a');
+	write(DAY, 'abc');
+	added(['ab', 'a'], ['abc', 'ab']);
+	assert.equal(send([upload(DAY)]).status, 0);
+	serverHas(DAY, 'abc');
+	write(DAY, 'ab');
+	added(['ab', 'abc']);
+	const result = send([upload(DAY)]);
+	assert.equal(result.status, 0, result.output);
+	assert.equal(sent().length, 2);
+});
+
+test('daily notes: one that the worker made may be deleted by Undo, also after text was added', () => {
+	serverHas(DAY, 'ab');
+	added(['ab', 'a'], ['a', 'ab']);
+	undone(DAY, 'a');
+	const result = send([remove(DAY)]);
+	assert.equal(result.status, 0, result.output);
+});
+
+for (const [name, prepare, message = upload(DAY)] of [
+	['an older copy', () => (serverHas(DAY, 'ab'), write(DAY, 'a'))],
+	['text on top of another version', () => (serverHas(DAY, 'z'), write(DAY, 'ab'))],
+	['an edit nobody wrote down', () => (serverHas(DAY, 'a'), write(DAY, 'abX'))],
+	['the deletion of one', () => serverHas(DAY, 'ab'), remove(DAY)],
+	[
+		'the same in another folder',
+		() => (serverHas('projects/x.md', 'a'), write('projects/x.md', 'ab')),
+		upload('projects/x.md')
+	]
+]) {
+	test(`daily notes: the start and the gate stop ${name}`, () => {
+		added(['ab', 'a'], ['ab', 'a', 'projects/x.md']);
+		prepare();
+		refused(run('run'), /changed: |missing: /);
+		// the same, when it happens while the sync runs
+		const file = message[1];
+		const gate = spawnSync(
+			process.execPath,
+			[
+				`--import=${path.join(SYNC, 'gate.mjs')}`,
+				'-e',
+				`console.log(${JSON.stringify(message[0])}, ${JSON.stringify(file)});
+				Object.create(WebSocket.prototype).send(${JSON.stringify(JSON.stringify(message[2]))})`
+			],
+			{ encoding: 'utf8', env: { ...process.env, SYNC_GATE: 'inbox', VAULT_DIR: vault, STATE_DIR: state } }
+		);
+		assert.match(gate.stderr, /STOPPED before sending/);
+	});
+}
+
+test('daily notes: added text that the download replaces comes back next to the newer note', () => {
+	serverHas(DAY, 'a');
+	write(DAY, 'ab');
+	added(['ab', 'a']);
+	created('ab');
+	// the stand-in does not keep the list of the program: the newer version is known already
+	const result = run('run', download(DAY, 'a, edited on the phone'));
+	assert.match(result.output, /Kept both versions/);
+	const [copy, note] = dailyNotes();
+	assert.match(copy, /^2026-12-26 \(Conflicted copy secondBrain \d{14}\)\.md$/);
+	assert.equal(readFileSync(path.join(vault, 'daily-notes', copy), 'utf8'), 'ab');
+	assert.equal(readFileSync(path.join(vault, 'daily-notes', note), 'utf8'), 'a, edited on the phone');
+	serverHas(DAY, 'a, edited on the phone');
+	assert.equal(send([upload(`daily-notes/${copy}`)]).status, 0);
+	assert.equal(dailyNotes().length, 2);
+	assert.deepEqual(readdirSync(path.join(state, 'unsent')), []);
+});
+
+test('daily notes: nothing is put aside twice, or when the download changes nothing', () => {
+	serverHas(DAY, 'a');
+	write(DAY, 'ab');
+	added(['ab', 'a']);
+	created('ab');
+	assert.equal(run('run').status, 0);
+	assert.deepEqual(dailyNotes(), ['2026-12-26.md']);
+	// a new one of the worker, replaced by one that the user made on the same day
+	write('daily-notes/2026-12-27.md', 'ab');
+	run('run', download('daily-notes/2026-12-27.md', 'mine'));
+	assert.equal(dailyNotes().length, 3);
+});

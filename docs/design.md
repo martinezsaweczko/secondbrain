@@ -183,7 +183,18 @@ The server's copy only has to send new notes, so that is all it may do. Since 20
 
 Known and accepted, because no note is lost: if the user and Claude make a note of the same name in the same folder at the same moment, and the download of the user's fails too, the sync refuses until someone removes Claude's copy by hand. Without the failure, the user's note may take the place of Claude's, whose text stays in the app. If the program's state is lost and the vault is not, Claude's notes that were deleted elsewhere come back. `lost+found`, which the volume's disk makes, is excluded from the sync.
 
-To allow changes to existing notes later, think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
+#### Daily notes
+
+Since 2026-12-27 the worker may create `daily-notes/YYYY-MM-DD.md` and add text at the end of one that exists (user decision), when the speaker asks for it.
+
+- Claude never opens the note for writing. It writes the text to add to `YYYY-MM-DD.add.md` in its private copy, and `vault.ts` puts that at the end of the real note, which it replaces in one step after looking at it again. It waits until the note has not changed for 2 seconds, because Obsidian Headless writes in place.
+- Each change is written to `.secondbrain/added` first: hash after, hash before, path. `gate.mjs` and `guard.mjs` let a changed daily note pass only if these steps lead from it back to what Obsidian Sync has. An older copy, or text on top of another version, does not pass.
+- Undo takes out the added text if it is there once and unchanged, whatever else was written in the note since.
+- In the download-only pass, Obsidian Headless replaces a local file that has a newer version elsewhere without keeping it. So `guard.mjs keep` puts daily notes with unsent text in `/state/unsent` first, and `restore` brings back a replaced one as "(Conflicted copy secondBrain ...)". While two-way sync runs, the program makes such a copy itself.
+- Without a `daily-notes/` folder, the text becomes `inbox/YYYY-MM-DD-daily-note.md`.
+- Left open: with `pull-only` for daily use, added text is lost from the server's copy when the note changes elsewhere (it stays in the app). And if the sync writes the note in the instant between the last look and the replacement, the sync refuses until someone looks; Obsidian still has the newer text.
+
+To allow changes to other existing notes later, think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
 
 If it refuses, it says which files. Check the volume first. If the vault itself is damaged, copy unsent notes out of `inbox/`, then run `once` with `SYNC_MODE=mirror-remote`: it makes the server's copy equal to Obsidian Sync, removes everything else and sends nothing.
 
@@ -198,13 +209,13 @@ Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes
 - The worker uses the Claude Agent SDK, not the plain Messages API. Skills on the plain API run in Anthropic's own container, which cannot reach the vault copy. The SDK runs in our container and reads `CLAUDE.md` and skills from disk.
 - Working folder: a private copy of the vault for each run, so `templates/` apply and later changes arrive through Sync. The SDK loads no settings from it; the worker passes the text of the root `CLAUDE.md` itself.
 - Skills shipped in the image: `obsidian-markdown` (from its public MIT repository), plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
-- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The app only creates files, so it links from the new note and suggests the rest.
+- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The app only creates files and adds to daily notes, so it links from the new note and suggests the rest.
 - Tools: read and search the vault, create files in existing folders. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
 - Limit turns and cost for each run (`maxTurns`, `maxBudgetUsd`). Start with Sonnet 5.6.
 - Set the SDK's `skills` option to `obsidian-markdown` and `voice-to-notes`. The SDK still listed its built-in skills at start-up in the trial, so the worker's hook must also refuse any other skill.
 - Passwords are removed from notes, but by then Claude has already read the transcript. The review step is the place to remove them.
 - First trial on 2026-12-25 with three invented transcripts in a throwaway vault: correct notes, 12 to 16 s and $0.04 to $0.07 each. The user's real transcripts and a larger vault are not measured yet.
-- Notes are in the language spoken (user decision, 2026-12-25). Claude chooses an existing folder after the vault's `CLAUDE.md`, and `inbox/` when nothing clearly fits (user decision, 2026-12-26). `templates/` and `daily-notes/` take no new notes. A folder that is gone by the time of writing is replaced by `inbox/`.
+- Notes are in the language spoken (user decision, 2026-12-25). Claude chooses an existing folder after the vault's `CLAUDE.md`, and `inbox/` when nothing clearly fits (user decision, 2026-12-26). `templates/` takes no new notes, and `daily-notes/` only those of a day. A folder that is gone by the time of writing is replaced by `inbox/`.
 - Authentication: `ANTHROPIC_API_KEY`. Docs: https://code.claude.com/docs/en/agent-sdk/skills
 
 ## Whisper on CPU
@@ -213,9 +224,9 @@ Built in `whisper/`; see `whisper/README.md` for usage and results. There are tw
 
 ## Safeguards (proposed)
 
-- The app only creates notes and never edits existing ones.
+- The app creates notes and adds text at the end of daily notes. It never changes what is in an existing note.
 - Blocked folders are a setting for each vault, empty by default (user decision, 2026-12-25). The tools enforce it for both Save and Ask, not only the prompt. Anything the agent reads goes to the AI provider.
-- No Git snapshot is needed: the worker only creates files, and Undo compares a stored hash.
+- No Git snapshot is needed: the worker only creates files and adds to daily notes, and Undo takes out only what it finds unchanged.
 
 ## Code to reuse (sibling folders in `/home/david/Externo`)
 

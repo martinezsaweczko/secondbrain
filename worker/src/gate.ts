@@ -7,7 +7,7 @@
  */
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { takesNotes } from './vault.ts';
+import { addition, DAILY, dayOf, takesNotes } from './vault.ts';
 
 export const MAX_NOTES = 10;
 export const MAX_NOTE_BYTES = 64 * 1024;
@@ -149,6 +149,27 @@ export function createGate(options: GateOptions) {
 		!/(^|[/\\{,])\.\.?([/\\},]|$)/.test(pattern) &&
 		!pattern.startsWith('~');
 
+	/**
+	 * A daily note. One that exists is not opened for writing: Claude writes only what to add, as
+	 * `YYYY-MM-DD.add.md`, and vault.ts puts that at the end of the real one.
+	 */
+	function dailyProblem(file: string, content: unknown): string | null {
+		const adds = file.endsWith('.add.md');
+		const day = dayOf(adds ? file.replace(/\.add\.md$/, '.md') : file);
+		if (!day) return `The only notes in ${DAILY}/ are those of a day: YYYY-MM-DD.md.`;
+		if (written.has(`${DAILY}/${day}.md`) || written.has(`${DAILY}/${day}.add.md`)) {
+			return 'You have written that daily note already, and it cannot be changed.';
+		}
+		const exists = lstatSync(path.join(copy, DAILY, `${day}.md`), { throwIfNoEntry: false });
+		if (exists && !adds) {
+			return `That day has a note. Write only what is to be added at its end, in ${DAILY}/${day}.add.md.`;
+		}
+		if (!exists && adds) return `That day has no note yet. Write it whole, in ${DAILY}/${day}.md.`;
+		return typeof content === 'string' && !addition(content)
+			? 'A daily note needs text below its title.'
+			: null;
+	}
+
 	function decide(tool: string, input: unknown): string | null {
 		if (!options.tools.includes(tool)) return 'This tool is not available.';
 		if (tool === REPORT) return null;
@@ -176,14 +197,23 @@ export function createGate(options: GateOptions) {
 				const folder = path.dirname(target);
 				const file = path.basename(target);
 				const relative = within(copy, folder);
-				if (!relative || given.file_path.split(/[/\\]/).includes('..') || !takesNotes(relative)) {
-					return 'New notes go in a folder of the vault, but not in templates/ or daily-notes/.';
+				const daily = relative === DAILY;
+				if (
+					!relative ||
+					given.file_path.split(/[/\\]/).includes('..') ||
+					!(daily || takesNotes(relative))
+				) {
+					return 'New notes go in a folder of the vault, but not in templates/.';
 				}
 				const info = lstatSync(folder, { throwIfNoEntry: false });
 				if (!info?.isDirectory() || realpathSync(folder) !== folder) {
 					return 'That folder does not exist, and folders cannot be made. Use an existing one.';
 				}
-				if (!allowedName(file)) return 'File names are lowercase words with hyphens, then .md.';
+				const wrong = daily && dailyProblem(file, given.content);
+				if (wrong) return wrong;
+				if (!daily && !allowedName(file)) {
+					return 'File names are lowercase words with hyphens, then .md.';
+				}
 				const note = `${relative}/${file}`;
 				if (written.has(note) || lstatSync(target, { throwIfNoEntry: false })) {
 					return 'That file exists, and existing notes cannot be changed. Choose another name.';

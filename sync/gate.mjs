@@ -3,7 +3,8 @@
  * for Obsidian Sync and ends the program if it could harm notes on the user's other devices.
  *
  *   SYNC_GATE=inbox   changes inside inbox/ may leave, and elsewhere only new notes that the worker
- *                     wrote, and their deletion by Undo; with a limit on deletions per hour
+ *                     wrote, and their deletion by Undo; with a limit on deletions per hour. And
+ *                     daily notes that are what Obsidian Sync has, plus or minus text of the worker
  *   anything else     nothing may leave
  *
  * Paths are encrypted in the messages, but the program logs the path right before each one. If a
@@ -13,7 +14,7 @@ import { writeSync } from 'node:fs';
 import nodePath from 'node:path';
 import { countDeletion } from './deletions.mjs';
 import { maxDeletes, mayChange } from './rules.mjs';
-import { createdHere, onServer, sha256, undoneHere, VAULT } from './state.mjs';
+import { createdHere, grewHere, onServer, sha256, undoneHere, VAULT } from './state.mjs';
 
 const HARMLESS = new Set(['ping', 'init', 'pull']);
 const open = process.env.SYNC_GATE === 'inbox';
@@ -32,6 +33,17 @@ function isOwnNew(path) {
 	try {
 		if (!path.endsWith('.md') || onServer(path)) return false;
 		return createdHere().has(sha256(nodePath.join(VAULT, path)));
+	} catch {
+		return false;
+	}
+}
+
+/** Is this daily note what Obsidian Sync has now, with text that the worker added or took out? */
+function isOwnChange(path) {
+	try {
+		const there = onServer(path);
+		if (!there || there.folder) return false;
+		return grewHere()(path, sha256(nodePath.join(VAULT, path)), there.hash);
 	} catch {
 		return false;
 	}
@@ -71,7 +83,9 @@ function reasonToStop(message) {
 		return count > limit ? `more than ${limit} deletions in an hour (${path})` : null;
 	}
 	// an empty folder does no harm, and one can stay behind after a rename on another device
-	return message.folder || mayChange(path) || isOwnNew(path) ? null : `a change to ${path}`;
+	return message.folder || mayChange(path) || isOwnNew(path) || isOwnChange(path)
+		? null
+		: `a change to ${path}`;
 }
 
 const send = WebSocket.prototype.send;

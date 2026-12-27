@@ -5,6 +5,9 @@ export const INBOX = 'inbox';
 
 export const mayChange = (path) => path.startsWith(`${INBOX}/`);
 
+/** The only notes the worker may change: it adds text at their end, and Undo takes that out. */
+export const isDaily = (path) => /^daily-notes\/\d{4}-\d\d-\d\d\.md$/.test(path);
+
 const wholeNumber = (name, fallback) => {
 	const value = process.env[name] || String(fallback);
 	if (!/^\d{1,4}$/.test(value)) throw new Error(`${name} must be a whole number.`);

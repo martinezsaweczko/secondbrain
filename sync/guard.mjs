@@ -3,26 +3,31 @@
  *
  *   node guard.mjs check [--before-download]   does the vault still match what was synced?
  *   node guard.mjs backup                      copy the vault, at most once a day
+ *   node guard.mjs keep                        put aside daily notes whose new text was not sent yet
+ *   node guard.mjs restore                     bring back those that the download replaced
  *   node guard.mjs wait                        until no other copy of the program holds the vault
  *
  * Obsidian Headless treats a file that it knows and does not find as deleted by the user, and
  * deletes it on every device. The same goes for older contents: they replace the newer ones. So the
  * vault has to be exactly what the last sync left there, except for what the worker does: its new
- * notes, and a few of them that Undo removed. Outside inbox/ they are told by their contents.
+ * notes, a few of them that Undo removed, and text added to daily notes. Outside inbox/ they are told
+ * by their contents.
  */
 import {
 	cpSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
+	readFileSync,
 	renameSync,
 	rmSync,
-	statSync
+	statSync,
+	writeFileSync
 } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { createdHere, findState, Refusal, sha256, STATE, undoneHere, VAULT } from './state.mjs';
-import { backupsToKeep, INBOX, maxDeletes, mayChange } from './rules.mjs';
+import { createdHere, findState, grewHere, Refusal, sha256, STATE, undoneHere, VAULT } from './state.mjs';
+import { backupsToKeep, INBOX, isDaily, maxDeletes, mayChange } from './rules.mjs';
 
 /** The program's own settings and list of files, for this vault. */
 function readState() {
@@ -101,6 +106,7 @@ function check(beforeDownload) {
 	const vault = readVault();
 	const created = createdHere();
 	const wasUndone = undoneHere();
+	const grew = grewHere();
 	// a download that was cut off is repaired by the next one
 	const settled = (file) => !(beforeDownload && pending.has(file));
 
@@ -113,8 +119,11 @@ function check(beforeDownload) {
 		const here = vault.get(file.path);
 		if (!here && (mayChange(file.path) || (!file.folder && wasUndone(file.path, file.hash)))) undone++;
 		else if (!here || here.folder !== file.folder) problems.push(`missing: ${file.path}`);
-		else if (!file.folder && sha256(path.join(VAULT, here.real)) !== file.hash)
-			problems.push(`changed: ${file.path}`);
+		else if (!file.folder) {
+			const hash = sha256(path.join(VAULT, here.real));
+			if (hash !== file.hash && !grew(file.path, hash, file.hash))
+				problems.push(`changed: ${file.path}`);
+		}
 	}
 	// before the first download there is nothing to compare with
 	if (complete) {
@@ -169,6 +178,57 @@ function backup() {
 	console.log(`Vault copied to ${today}`);
 }
 
+const UNSENT = path.join(STATE, 'unsent');
+
+/**
+ * The download before a two-way sync replaces a note that has a newer version elsewhere, whatever is
+ * in it here. For a daily note that is common: the user writes in it too.
+ */
+function keep() {
+	// left by a start that was cut off
+	restore();
+	const { known } = readState();
+	const hashes = new Map(known.map((file) => [file.path, file.hash]));
+	const created = createdHere();
+	const grew = grewHere();
+	for (const [file, { real, folder }] of readVault()) {
+		if (folder || !isDaily(file)) continue;
+		const from = path.join(VAULT, real);
+		const hash = sha256(from);
+		const there = hashes.get(file);
+		if (there === undefined ? !created.has(hash) : !grew(file, hash, there)) continue;
+		mkdirSync(UNSENT, { recursive: true, mode: 0o700 });
+		const to = path.join(UNSENT, path.basename(file));
+		cpSync(from, `${to}.new`);
+		renameSync(`${to}.new`, to);
+	}
+}
+
+/** A note that was replaced comes back next to the newer one, as after any other conflict. */
+function restore() {
+	const wasUndone = undoneHere();
+	const grew = grewHere();
+	for (const name of existsSync(UNSENT) ? readdirSync(UNSENT) : []) {
+		const kept = path.join(UNSENT, name);
+		const file = `daily-notes/${name}`;
+		if (isDaily(file)) {
+			const mine = sha256(kept);
+			const here = path.join(VAULT, file);
+			const now = existsSync(here) ? sha256(here) : null;
+			// the same, or changed by the worker since
+			const safe = now ? now === mine || grew(file, now, mine) : wasUndone(file, mine);
+			if (!safe) {
+				const time = new Date().toISOString().replace(/\D/g, '').slice(0, 14);
+				const copy = `${file.slice(0, -3)} (Conflicted copy secondBrain ${time}).md`;
+				mkdirSync(path.dirname(here), { recursive: true });
+				writeFileSync(path.join(VAULT, copy), readFileSync(kept), { mode: 0o644 });
+				console.log(`Kept both versions of ${file}`);
+			}
+		}
+		rmSync(kept, { force: true });
+	}
+}
+
 /**
  * The program holds the vault with a folder that it touches every second, and calls it abandoned
  * after 5. After a hard kill the next start would come too early and fail.
@@ -188,8 +248,10 @@ try {
 	const [command, option] = process.argv.slice(2);
 	if (command === 'check') check(option === '--before-download');
 	else if (command === 'backup') backup();
+	else if (command === 'keep') keep();
+	else if (command === 'restore') restore();
 	else if (command === 'wait') await wait();
-	else throw new Error('Use check, backup or wait.');
+	else throw new Error('Use check, backup, keep, restore or wait.');
 } catch (err) {
 	console.error(err instanceof Refusal ? err.message : err);
 	console.error('Sync refused. Nothing was sent. See "Vault sync" in docs/design.md.');

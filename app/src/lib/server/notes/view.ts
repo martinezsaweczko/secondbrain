@@ -30,6 +30,8 @@ export function notesView(found: Notes | null, owner: boolean, vaultName: string
 			status: note.status,
 			file: note.file,
 			folder: note.folder,
+			/** Text in the note of a day, which may hold more than this. */
+			daily: note.folder === 'daily-notes',
 			content: note.content,
 			...parseNote(note.content, note.file),
 			href: vaultName ? obsidianLink(vaultName, note.folder, note.file) : null

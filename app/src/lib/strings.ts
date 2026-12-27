@@ -386,6 +386,7 @@ export const strings = {
 
 	notes: {
 		title: (n: number) => (n === 1 ? '1 note created' : `${n} notes created`),
+		dailyTitle: 'Saved in your daily note',
 		keptTitle: (n: number) => (n === 1 ? '1 note kept' : `${n} notes kept`),
 		whole: 'Whole note',
 		linksTo: (names: string) => `Links to ${names}`,
@@ -401,11 +402,13 @@ export const strings = {
 		undo: 'Undo',
 		undoFailed: 'Couldn’t undo. The notes are still in your vault: try again.',
 		changed: 'You changed this note after it was created, so it was kept.',
+		changedDaily: 'This part of your daily note was changed since, so it was kept.',
 		removed: 'Removed.',
 		missing:
 			'It’s no longer where it was created. If you moved or renamed it, it’s still in your vault.',
 		undoneTitle: (n: number) =>
 			n === 1 ? 'Note removed' : n === 2 ? 'Both notes removed' : `All ${n} notes removed`,
+		undoneDaily: 'Removed from your daily note',
 		undone: 'Your vault is as it was before. The text is still here if you want to try again.',
 		undoneMissing: (n: number) =>
 			`${n === 1 ? '1 note was' : `${n} notes were`} no longer in place. If you moved or renamed them, they’re still in your vault. The text is still here if you want to try again.`,

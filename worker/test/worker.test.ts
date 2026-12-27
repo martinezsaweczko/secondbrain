@@ -158,6 +158,46 @@ describe('a text becomes notes', () => {
 		assert.ok(claude.requests.join().includes('Something without context stays'), 'CLAUDE.md');
 	});
 
+	it('in the daily note, which two recordings share, or the inbox without that folder', async () => {
+		const daily = path.join(home, 'daily-notes');
+		mkdirSync(daily);
+		const into = (file: string, content: string) =>
+			steps(
+				[call('Write', { file_path: `daily-notes/${file}`, content })],
+				[report({ suggestions: [], warnings: [] })]
+			);
+		const now = () => readFileSync(path.join(daily, '2026-12-26.md'), 'utf8');
+		const whole = '# 2026-12-26\n\n## Uno\n\nA.\n';
+		claude.script = into('2026-12-26.md', whole);
+		await approved();
+		await next();
+		assert.equal(now(), whole);
+
+		claude.script = into('2026-12-26.add.md', '## Dos\n\nB.\n');
+		const second = await approved();
+		await next();
+		assert.equal(now(), `${whole}\n\n## Dos\n\nB.\n`);
+		const [row] = await queue.notesOf(t.db, second);
+		assert.deepEqual(
+			[row.folder, row.file, row.title],
+			['daily-notes', '2026-12-26.md', '2026-12-26']
+		);
+
+		assert.equal(await undoNotes(t.db, ana, second), 'ok');
+		await next();
+		assert.deepEqual(await statuses(second), ['removed']);
+		assert.equal(now(), whole);
+
+		const planned = into('2026-12-26.add.md', '## Tres\n\nC.\n');
+		claude.script = (turn) => {
+			if (turn.n === 1) rmSync(daily, { recursive: true });
+			return planned(turn);
+		};
+		await approved();
+		await next();
+		assert.ok(inbox().includes('2026-12-26-daily-note.md'));
+	});
+
 	it('through the skill, the vault and the report', async () => {
 		const seen: string[] = [];
 		let tools: string[] = [];

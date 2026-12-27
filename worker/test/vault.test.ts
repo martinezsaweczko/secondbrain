@@ -313,3 +313,107 @@ describe('notes in other folders', () => {
 		assert.equal(readFileSync(path.join(home, 'inbox/grout.md'), 'utf8'), 'mine now');
 	});
 });
+
+describe('daily notes', () => {
+	const OLD = '# 2026-12-26\n\nMy own words.';
+	const file = '2026-12-26.md';
+	const daily = () => path.join(home, vault.DAILY, file);
+	const text = () => readFileSync(daily(), 'utf8');
+	const add = (content = '## Call\n\nNuria rang.\n') => planned(file, content, vault.DAILY);
+	const lines = (name: string) =>
+		readFileSync(path.join(home, vault.MARKERS, name), 'utf8')
+			.split('\n')
+			.filter(Boolean);
+	beforeEach(() => mkdirSync(path.join(home, vault.DAILY)));
+
+	it('are created when the day has none, and undone whole', async () => {
+		const note = add('# 2026-12-26\n\nFirst.\n');
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(text(), note.content);
+		assert.equal(await vault.remove(home, note), 'removed');
+		assert.ok(!existsSync(daily()));
+		// again on that day: the sync can tell that it replaces the one that was undone
+		const again = add('# 2026-12-26\n\nSecond.\n');
+		await vault.publish(home, again);
+		assert.deepEqual(lines('added'), [
+			`${again.sha256} ${note.sha256} new:${again.id} daily-notes/${file}`
+		]);
+	});
+
+	it('get text at their end, once, and lose only that text by Undo', async () => {
+		writeFileSync(daily(), OLD);
+		// written whole, because the day had no note yet when Claude looked
+		const first = add('---\ntags: []\n---\n\n# 2026-12-26\n\n## Call\n\nNuria rang.\n');
+		const second = add('## Shop\n\nTiles.\n');
+		assert.equal(await vault.publish(home, first), 'published');
+		const one = text();
+		assert.equal(one, `${OLD}\n\n## Call\n\nNuria rang.\n`);
+		assert.equal(await vault.publish(home, first), 'published');
+		assert.equal(text(), one);
+		await vault.publish(home, second);
+		assert.ok(lines('created').includes(vault.sha256(one)));
+		assert.equal(
+			lines('added')[0],
+			`${vault.sha256(one)} ${vault.sha256(OLD)} add:${first.id} daily-notes/${file}`
+		);
+		writeFileSync(daily(), `${text()}\nMore of mine.\n`);
+		assert.equal(await vault.remove(home, first), 'removed');
+		assert.equal(await vault.remove(home, first), 'removed');
+		assert.equal(text(), `${OLD}\n\n## Shop\n\nTiles.\n\nMore of mine.\n`);
+		assert.ok(!markers().some((name) => name.endsWith('.new')));
+	});
+
+	it('keep text that was edited, or is there twice', async () => {
+		writeFileSync(daily(), OLD);
+		const note = add();
+		await vault.publish(home, note);
+		const added = text();
+		for (const now of [added.replace('rang', 'called'), added + added.slice(OLD.length)]) {
+			writeFileSync(daily(), now);
+			assert.equal(await vault.remove(home, note), 'changed');
+			assert.equal(text(), now);
+		}
+		unlinkSync(daily());
+		assert.equal(await vault.remove(home, note), 'missing');
+	});
+
+	it('do not lose an edit that arrives while text is added', async () => {
+		writeFileSync(daily(), OLD);
+		const working = vault.publish(home, add());
+		await new Promise((done) => setTimeout(done, 1000));
+		writeFileSync(daily(), `${OLD} And an edit.`);
+		await working;
+		assert.equal(text(), `${OLD} And an edit.\n\n## Call\n\nNuria rang.\n`);
+	});
+
+	it('get the text once after a crash at any point', async () => {
+		writeFileSync(daily(), OLD);
+		mkdirSync(path.join(home, vault.MARKERS));
+		const note = add();
+		// all but the last step
+		writeFileSync(marker(note.id, 'new'), 'half');
+		writeFileSync(
+			path.join(home, vault.MARKERS, 'added'),
+			`\n${'0'.repeat(64)} ${vault.sha256(OLD)} add:${note.id} daily-notes/${file}\n`
+		);
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(text(), `${OLD}\n\n## Call\n\nNuria rang.\n`);
+		// all steps, and the person deleted it before the database knew
+		writeFileSync(daily(), OLD);
+		assert.equal(await vault.publish(home, note), 'published');
+		assert.equal(text(), OLD);
+	});
+
+	it('are left alone when they are a link, blocked, or not of a day', async () => {
+		writeFileSync(path.join(dir, 'outside.md'), 'outside');
+		symlinkSync(path.join(dir, 'outside.md'), daily());
+		await assert.rejects(vault.publish(home, add()), vault.VaultError);
+		assert.equal(readFileSync(path.join(dir, 'outside.md'), 'utf8'), 'outside');
+		assert.equal(await vault.publish(home, add(), ['daily-notes']), 'gone');
+		assert.equal(await vault.publish(home, planned('x.md', 'x', vault.DAILY)), 'gone');
+		rmSync(path.join(home, vault.DAILY), { recursive: true });
+		assert.equal(await vault.publish(home, add()), 'gone');
+		assert.ok(!existsSync(path.join(home, vault.DAILY)));
+	});
+});

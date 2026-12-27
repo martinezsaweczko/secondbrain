@@ -131,6 +131,24 @@ describe('writing', () => {
 		assert.equal(gate.written.size, 0);
 	});
 
+	it('allows the note of a day, and only text to add when there is one', () => {
+		writeFileSync(path.join(copy, 'daily-notes/2026-12-26.md'), 'mine');
+		refuses('Write', note('daily-notes/2026-12-26.md', '# T\n\nx'));
+		allows('Write', note('daily-notes/2026-12-26.add.md', '## T\n\nx'));
+		refuses('Write', note('daily-notes/2026-12-26.add.md', '## T\n\ny'));
+		refuses('Write', note('daily-notes/2026-12-27.add.md', '## T\n\nx'));
+		refuses('Write', note('daily-notes/2026-12-27.md', '---\na: 1\n---\n\n# Only a title\n'));
+		refuses('Write', note('daily-notes/2026-12-27.md', '<img src=x>'));
+		allows('Write', note('daily-notes/2026-12-27.md', '# T\n\nx'));
+		writeFileSync(path.join(copy, 'daily-notes/2026-12-27.md'), 'x');
+		refuses('Write', note('daily-notes/2026-12-27.add.md', '## T\n\nx'));
+		for (const file of ['2026-02-30.md', '2026-12-28-x.md', 'x.add.md', '2026/12-28.md']) {
+			refuses('Write', note(`daily-notes/${file}`, '# T\n\nx'));
+		}
+		refuses('Write', note('Daily-Notes/2026-12-28.md', '# T\n\nx'));
+		assert.equal(gate.written.size, 2);
+	});
+
 	it('refuses an inbox that is a link', () => {
 		rmSync(path.join(copy, 'inbox'), { recursive: true });
 		symlinkSync(dir, path.join(copy, 'inbox'));

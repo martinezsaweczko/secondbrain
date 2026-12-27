@@ -34,6 +34,7 @@
 	const notes = $derived(job?.notes ?? []);
 	const here = $derived(notes.filter((n) => n.status === 'published'));
 	const kept = $derived(notes.filter((n) => n.status === 'changed'));
+	const daily = $derived(notes.length > 0 && notes.every((n) => n.daily));
 	const missing = $derived(notes.filter((n) => n.status === 'missing'));
 
 	const reasons = strings.writeFailed.reasons;
@@ -127,7 +128,7 @@
 {:else if job.state === 'undone'}
 	{@const t = strings.notes}
 	<div class="main stack">
-		{@render heading(t.undoneTitle(notes.length))}
+		{@render heading(daily && !missing.length ? t.undoneDaily : t.undoneTitle(notes.length))}
 		<p>{missing.length ? t.undoneMissing(missing.length) : t.undone}</p>
 		{@render trouble()}
 		{@render said()}
@@ -140,7 +141,11 @@
 	{@const t = strings.notes}
 	<div class="main stack">
 		{@render heading(
-			here.length || !kept.length ? t.title(notes.length) : t.keptTitle(kept.length)
+			!here.length && kept.length
+				? t.keptTitle(kept.length)
+				: daily
+					? t.dailyTitle
+					: t.title(notes.length)
 		)}
 		{#if job.errorCode === 'undo'}
 			<p class="rounded-[18px] bg-error-tint p-4 font-semibold text-error" role="alert">
@@ -154,7 +159,7 @@
 				<article class="note">
 					<svelte:element this={sub} class="t2">{note.title}</svelte:element>
 					{#if note.status === 'changed'}
-						<p class="font-semibold">{t.changed}</p>
+						<p class="font-semibold">{note.daily ? t.changedDaily : t.changed}</p>
 					{:else if gone}
 						<p class="font-semibold">{note.status === 'removed' ? t.removed : t.missing}</p>
 					{/if}
