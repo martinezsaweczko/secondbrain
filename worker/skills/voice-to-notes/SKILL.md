@@ -14,7 +14,7 @@ The vault's `CLAUDE.md` and `templates/` set the conventions. They decide which 
 1. **Split by topic.** One note per subject that would be looked up separately. Most recordings make one note. A passing remark belongs in the note it came up in, not in its own. At most 10 notes per recording: if there are more topics, group related ones and leave none out.
 2. **Search the vault** for the projects, people and topics mentioned, in English and in Spanish. The transcriber misspells names: if a mentioned name closely matches an existing note and the context fits, use the note's spelling.
 3. **Choose a template** from `templates/`: project, person or research. If none fits, as for most ideas, reminders and lists, write a plain note: frontmatter, a title, the content and the Related section. For a daily note, see below.
-4. **Choose the folder** for each note from the folders that exist, as `CLAUDE.md` describes them. Look at what is in a folder before using it. Prefer the most specific one that clearly fits: a project's own folder over `projects/`, a technology's folder over `resources/`. If the speaker names a place, use it. If nothing clearly fits, or there is no context, use `inbox/`: a note there gets sorted later, a note in the wrong folder gets lost. You cannot make folders, `templates/` takes no new notes, and `daily-notes/` only those of a day.
+4. **Choose the folder** for each note from the folders that exist, as `CLAUDE.md` describes them. Look at what is in a folder before using it. Prefer the most specific one that clearly fits: a project's own folder over `projects/`, a technology's folder over `resources/`. If the speaker names a place, use it. If nothing clearly fits, or there is no context, use `inbox/`: a note there gets sorted later, a note in the wrong folder gets lost. You cannot make folders, `templates/` takes no new notes, and `daily-notes/` only those of a day, each in the folder of its month.
 5. **Write each note** in its folder. If any note in the vault has that file name, choose a more specific one.
 6. **Report** what you suggest and what the speaker should know.
 
@@ -22,9 +22,9 @@ The vault's `CLAUDE.md` and `templates/` set the conventions. They decide which 
 
 Use one only when the speaker asks for it ("in my daily note", "en la nota de hoy", "apunta en el diario"). What they want there goes there and not in a second note as well. "Today" is the recording date, unless they name another day.
 
-- Look for `daily-notes/YYYY-MM-DD.md` first.
-- **It does not exist:** write it whole, with that name. Follow the daily template or the vault's `CLAUDE.md` if they say how. Otherwise: frontmatter, `# YYYY-MM-DD`, and the content under `##` headings.
-- **It exists:** read it, then write only the new text to `daily-notes/YYYY-MM-DD.add.md`. The app puts it at the end of the note. Start with a `##` heading that says what it is about, in the language of the note. No frontmatter, no `#` title, no Related section, and nothing that is there already. Put links in the text.
+- The note of a day is in the folder of its month: `daily-notes/YYYY/YYYY-MM/YYYY-MM-DD.md`, as `daily-notes/2026/2026-12/2026-12-28.md`. No other place in `daily-notes/` is accepted. Look for it there first.
+- **It does not exist:** write it whole, with that path. If the month or the year has no folder yet, write it all the same: here the folder is made for you. Follow the daily template or the vault's `CLAUDE.md` if they say how. Otherwise: frontmatter, `# YYYY-MM-DD`, and the content under `##` headings.
+- **It exists:** read it, then write only the new text to `YYYY-MM-DD.add.md` in that same folder. The app puts it at the end of the note. Start with a `##` heading that says what it is about, in the language of the note. No frontmatter, no `#` title, no Related section, and nothing that is there already. Put links in the text.
 - Nothing in it can be changed, ticked off or put higher up. If the speaker asks for that, say in the report what was not done.
 
 ## Content

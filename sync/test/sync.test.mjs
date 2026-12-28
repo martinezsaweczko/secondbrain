@@ -454,14 +454,17 @@ test('own notes: a line that was cut off does not spoil the next one', () => {
 
 // ---- daily notes, which the worker adds to ----
 
-const DAY = 'daily-notes/2026-12-26.md';
+const MONTH = 'daily-notes/2026/2026-12';
+const DAY = `${MONTH}/2026-12-26.md`;
+/** Where the note of a day was before 2026-12-28. Nothing there is a daily note. */
+const FLAT = 'daily-notes/2026-12-26.md';
 const added = (...steps) => {
 	mkdirSync(path.join(vault, '.secondbrain'), { recursive: true });
 	const lines = steps.map(([after, before, file = DAY]) => `\n${sha256(after)} ${sha256(before)} add:x ${file}\n`);
 	appendFileSync(path.join(vault, '.secondbrain/added'), lines.join(''));
 };
 const serverHas = (file, text) => database((db) => know(db, file, sha256(text)));
-const dailyNotes = () => readdirSync(path.join(vault, 'daily-notes')).sort();
+const dailyNotes = () => readdirSync(path.join(vault, MONTH)).sort();
 const download = (file, text) => ({ FAKE_DOWNLOAD: JSON.stringify([path.join(vault, file), text]) });
 
 test('daily notes: text added in several steps may leave, and Undo of it', () => {
@@ -494,10 +497,15 @@ for (const [name, prepare, message = upload(DAY)] of [
 		'the same in another folder',
 		() => (serverHas('projects/x.md', 'a'), write('projects/x.md', 'ab')),
 		upload('projects/x.md')
+	],
+	[
+		'the same outside the folder of its month',
+		() => (serverHas(FLAT, 'a'), write(FLAT, 'ab')),
+		upload(FLAT)
 	]
 ]) {
 	test(`daily notes: the start and the gate stop ${name}`, () => {
-		added(['ab', 'a'], ['ab', 'a', 'projects/x.md']);
+		added(['ab', 'a'], ['ab', 'a', 'projects/x.md'], ['ab', 'a', FLAT]);
 		prepare();
 		refused(run('run'), /changed: |missing: /);
 		// the same, when it happens while the sync runs
@@ -526,10 +534,10 @@ test('daily notes: added text that the download replaces comes back next to the 
 	assert.match(result.output, /Kept both versions/);
 	const [copy, note] = dailyNotes();
 	assert.match(copy, /^2026-12-26 \(Conflicted copy secondBrain \d{14}\)\.md$/);
-	assert.equal(readFileSync(path.join(vault, 'daily-notes', copy), 'utf8'), 'ab');
-	assert.equal(readFileSync(path.join(vault, 'daily-notes', note), 'utf8'), 'a, edited on the phone');
+	assert.equal(readFileSync(path.join(vault, MONTH, copy), 'utf8'), 'ab');
+	assert.equal(readFileSync(path.join(vault, MONTH, note), 'utf8'), 'a, edited on the phone');
 	serverHas(DAY, 'a, edited on the phone');
-	assert.equal(send([upload(`daily-notes/${copy}`)]).status, 0);
+	assert.equal(send([upload(`${MONTH}/${copy}`)]).status, 0);
 	assert.equal(dailyNotes().length, 2);
 	assert.deepEqual(readdirSync(path.join(state, 'unsent')), []);
 });
@@ -542,7 +550,7 @@ test('daily notes: nothing is put aside twice, or when the download changes noth
 	assert.equal(run('run').status, 0);
 	assert.deepEqual(dailyNotes(), ['2026-12-26.md']);
 	// a new one of the worker, replaced by one that the user made on the same day
-	write('daily-notes/2026-12-27.md', 'ab');
-	run('run', download('daily-notes/2026-12-27.md', 'mine'));
+	write(`${MONTH}/2026-12-27.md`, 'ab');
+	run('run', download(`${MONTH}/2026-12-27.md`, 'mine'));
 	assert.equal(dailyNotes().length, 3);
 });

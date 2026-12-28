@@ -27,7 +27,7 @@ import {
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createdHere, findState, grewHere, Refusal, sha256, STATE, undoneHere, VAULT } from './state.mjs';
-import { backupsToKeep, INBOX, isDaily, maxDeletes, mayChange } from './rules.mjs';
+import { backupsToKeep, dailyPath, INBOX, isDaily, maxDeletes, mayChange } from './rules.mjs';
 
 /** The program's own settings and list of files, for this vault. */
 function readState() {
@@ -210,7 +210,7 @@ function restore() {
 	const grew = grewHere();
 	for (const name of existsSync(UNSENT) ? readdirSync(UNSENT) : []) {
 		const kept = path.join(UNSENT, name);
-		const file = `daily-notes/${name}`;
+		const file = dailyPath(name);
 		if (isDaily(file)) {
 			const mine = sha256(kept);
 			const here = path.join(VAULT, file);

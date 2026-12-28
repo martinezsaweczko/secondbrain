@@ -185,12 +185,13 @@ Known and accepted, because no note is lost: if the user and Claude make a note 
 
 #### Daily notes
 
-Since 2026-12-27 the worker may create `daily-notes/YYYY-MM-DD.md` and add text at the end of one that exists (user decision), when the speaker asks for it.
+Since 2026-12-27 the worker may create the note of a day and add text at the end of one that exists (user decision), when the speaker asks for it. The note of a day is in the folder of its month, `daily-notes/YYYY/YYYY-MM/YYYY-MM-DD.md`, as the vault has them (since 2026-12-28; before, the code took them to be right in `daily-notes/`, where the vault has none, so nothing could be added). No other place in `daily-notes/` takes a note, and `sync/rules.mjs` knows a daily note by that same path.
 
-- Claude never opens the note for writing. It writes the text to add to `YYYY-MM-DD.add.md` in its private copy, and `vault.ts` puts that at the end of the real note, which it replaces in one step after looking at it again. It waits until the note has not changed for 2 seconds, because Obsidian Headless writes in place.
+- Claude never opens the note for writing. It writes the text to add to `YYYY-MM-DD.add.md` next to the note in its private copy, and `vault.ts` puts that at the end of the real note, which it replaces in one step after looking at it again. It waits until the note has not changed for 2 seconds, because Obsidian Headless writes in place.
 - Each change is written to `.secondbrain/added` first: hash after, hash before, path. `gate.mjs` and `guard.mjs` let a changed daily note pass only if these steps lead from it back to what Obsidian Sync has. An older copy, or text on top of another version, does not pass.
 - Undo takes out the added text if it is there once and unchanged, whatever else was written in the note since.
 - In the download-only pass, Obsidian Headless replaces a local file that has a newer version elsewhere without keeping it. So `guard.mjs keep` puts daily notes with unsent text in `/state/unsent` first, and `restore` brings back a replaced one as "(Conflicted copy secondBrain ...)". While two-way sync runs, the program makes such a copy itself.
+- The first note of a month or of a year makes its folder, in the copy and then in the vault. No other folder is ever made.
 - Without a `daily-notes/` folder, the text becomes `inbox/YYYY-MM-DD-daily-note.md`.
 - Left open: with `pull-only` for daily use, added text is lost from the server's copy when the note changes elsewhere (it stays in the app). And if the sync writes the note in the instant between the last look and the replacement, the sync refuses until someone looks; Obsidian still has the newer text.
 
@@ -215,7 +216,7 @@ Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes
 - Set the SDK's `skills` option to `obsidian-markdown` and `voice-to-notes`. The SDK still listed its built-in skills at start-up in the trial, so the worker's hook must also refuse any other skill.
 - Passwords are removed from notes, but by then Claude has already read the transcript. The review step is the place to remove them.
 - First trial on 2026-12-25 with three invented transcripts in a throwaway vault: correct notes, 12 to 16 s and $0.04 to $0.07 each. The user's real transcripts and a larger vault are not measured yet.
-- Notes are in the language spoken (user decision, 2026-12-25). Claude chooses an existing folder after the vault's `CLAUDE.md`, and `inbox/` when nothing clearly fits (user decision, 2026-12-26). `templates/` takes no new notes, and `daily-notes/` only those of a day. A folder that is gone by the time of writing is replaced by `inbox/`.
+- Notes are in the language spoken (user decision, 2026-12-25). Claude chooses an existing folder after the vault's `CLAUDE.md`, and `inbox/` when nothing clearly fits (user decision, 2026-12-26). `templates/` takes no new notes, and `daily-notes/` only those of a day, in the folder of their month. A folder that is gone by the time of writing is replaced by `inbox/`.
 - Authentication: `ANTHROPIC_API_KEY`. Docs: https://code.claude.com/docs/en/agent-sdk/skills
 
 ## Whisper on CPU
