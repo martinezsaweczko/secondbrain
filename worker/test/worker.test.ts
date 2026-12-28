@@ -159,14 +159,16 @@ describe('a text becomes notes', () => {
 	});
 
 	it('in the daily note, which two recordings share, or the inbox without that folder', async () => {
+		// the folder of the month is not there yet: the first note of it makes it
 		const daily = path.join(home, 'daily-notes');
+		const month = 'daily-notes/2026/2026-12';
 		mkdirSync(daily);
 		const into = (file: string, content: string) =>
 			steps(
-				[call('Write', { file_path: `daily-notes/${file}`, content })],
+				[call('Write', { file_path: `${month}/${file}`, content })],
 				[report({ suggestions: [], warnings: [] })]
 			);
-		const now = () => readFileSync(path.join(daily, '2026-12-26.md'), 'utf8');
+		const now = () => readFileSync(path.join(home, month, '2026-12-26.md'), 'utf8');
 		const whole = '# 2026-12-26\n\n## Uno\n\nA.\n';
 		claude.script = into('2026-12-26.md', whole);
 		await approved();
@@ -178,10 +180,7 @@ describe('a text becomes notes', () => {
 		await next();
 		assert.equal(now(), `${whole}\n\n## Dos\n\nB.\n`);
 		const [row] = await queue.notesOf(t.db, second);
-		assert.deepEqual(
-			[row.folder, row.file, row.title],
-			['daily-notes', '2026-12-26.md', '2026-12-26']
-		);
+		assert.deepEqual([row.folder, row.file, row.title], [month, '2026-12-26.md', '2026-12-26']);
 
 		assert.equal(await undoNotes(t.db, ana, second), 'ok');
 		await next();

@@ -133,13 +133,14 @@ async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: Worke
 			// a name that any note ever had is not used again (see `note_names`)
 			// a day has one note, which many recordings may add to
 			const result =
-				(note.folder === vault.DAILY || (await queue.takeName(db, note.id, note.file))) &&
+				(vault.isDailyNote(note.folder, note.file) ||
+					(await queue.takeName(db, note.id, note.file))) &&
 				(await vault.publish(settings.vaultDir, note, settings.blocked));
 			if (result === 'published') break;
 			if (result === 'gone') {
 				// renamed or deleted on another device since Claude chose it
 				if (note.folder === vault.INBOX) throw new vault.VaultError('no inbox');
-				const day = note.folder === vault.DAILY && vault.dayOf(note.file);
+				const day = vault.isDailyNote(note.folder, note.file) && vault.dayOf(note.file);
 				if (day) {
 					// a name that can be counted on: 2026-12-27-2.md would look like a date
 					note.file = `${day}-daily-note.md`;

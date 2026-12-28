@@ -7,7 +7,7 @@
  */
 import { lstatSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { addition, DAILY, dayOf, takesNotes } from './vault.ts';
+import { addition, DAILY, dailyFolder, dayOf, takesNotes } from './vault.ts';
 
 export const MAX_NOTES = 10;
 export const MAX_NOTE_BYTES = 64 * 1024;
@@ -102,6 +102,8 @@ export function noteProblem(content: unknown, secret: string): string | null {
 	return what && `Notes may not hold ${what}. Write it as plain Markdown.`;
 }
 
+const NO_FOLDER = 'That folder does not exist, and folders cannot be made. Use an existing one.';
+
 const hidden = (relative: string) => relative.split(path.sep).some((part) => part.startsWith('.'));
 const within = (root: string, file: string) => {
 	const relative = path.relative(root, file);
@@ -150,21 +152,33 @@ export function createGate(options: GateOptions) {
 		!pattern.startsWith('~');
 
 	/**
-	 * A daily note. One that exists is not opened for writing: Claude writes only what to add, as
-	 * `YYYY-MM-DD.add.md`, and vault.ts puts that at the end of the real one.
+	 * A daily note, in the folder of its month. One that exists is not opened for writing: Claude
+	 * writes only what to add, as `YYYY-MM-DD.add.md` next to it, and vault.ts puts that at the end
+	 * of the real one.
 	 */
-	function dailyProblem(file: string, content: unknown): string | null {
+	function dailyProblem(relative: string, file: string, content: unknown): string | null {
 		const adds = file.endsWith('.add.md');
 		const day = dayOf(adds ? file.replace(/\.add\.md$/, '.md') : file);
-		if (!day) return `The only notes in ${DAILY}/ are those of a day: YYYY-MM-DD.md.`;
-		if (written.has(`${DAILY}/${day}.md`) || written.has(`${DAILY}/${day}.add.md`)) {
+		if (!day) {
+			return `The only notes in ${DAILY}/ are those of a day: ${DAILY}/YYYY/YYYY-MM/YYYY-MM-DD.md.`;
+		}
+		const place = dailyFolder(day);
+		if (relative !== place) return `The note of that day goes in ${place}/.`;
+		// daily-notes/ has to be there; the folder of a year or a month without notes may be missing
+		for (const at of [DAILY, path.dirname(place), place]) {
+			const real = path.join(copy, at);
+			const info = lstatSync(real, { throwIfNoEntry: false });
+			if (!info && at !== DAILY) break;
+			if (!info?.isDirectory() || realpathSync(real) !== real) return NO_FOLDER;
+		}
+		if (written.has(`${place}/${day}.md`) || written.has(`${place}/${day}.add.md`)) {
 			return 'You have written that daily note already, and it cannot be changed.';
 		}
-		const exists = lstatSync(path.join(copy, DAILY, `${day}.md`), { throwIfNoEntry: false });
+		const exists = lstatSync(path.join(copy, place, `${day}.md`), { throwIfNoEntry: false });
 		if (exists && !adds) {
-			return `That day has a note. Write only what is to be added at its end, in ${DAILY}/${day}.add.md.`;
+			return `That day has a note. Write only what is to be added at its end, in ${place}/${day}.add.md.`;
 		}
-		if (!exists && adds) return `That day has no note yet. Write it whole, in ${DAILY}/${day}.md.`;
+		if (!exists && adds) return `That day has no note yet. Write it whole, in ${place}/${day}.md.`;
 		return typeof content === 'string' && !addition(content)
 			? 'A daily note needs text below its title.'
 			: null;
@@ -197,7 +211,7 @@ export function createGate(options: GateOptions) {
 				const folder = path.dirname(target);
 				const file = path.basename(target);
 				const relative = within(copy, folder);
-				const daily = relative === DAILY;
+				const daily = relative === DAILY || !!relative?.startsWith(`${DAILY}/`);
 				if (
 					!relative ||
 					given.file_path.split(/[/\\]/).includes('..') ||
@@ -205,12 +219,10 @@ export function createGate(options: GateOptions) {
 				) {
 					return 'New notes go in a folder of the vault, but not in templates/.';
 				}
-				const info = lstatSync(folder, { throwIfNoEntry: false });
-				if (!info?.isDirectory() || realpathSync(folder) !== folder) {
-					return 'That folder does not exist, and folders cannot be made. Use an existing one.';
-				}
-				const wrong = daily && dailyProblem(file, given.content);
+				const wrong = daily && dailyProblem(relative, file, given.content);
 				if (wrong) return wrong;
+				const info = lstatSync(folder, { throwIfNoEntry: false });
+				if (!daily && (!info?.isDirectory() || realpathSync(folder) !== folder)) return NO_FOLDER;
 				if (!daily && !allowedName(file)) {
 					return 'File names are lowercase words with hyphens, then .md.';
 				}

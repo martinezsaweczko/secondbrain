@@ -31,8 +31,10 @@ export const MARKERS = '.secondbrain';
 const CREATED = 'created';
 /** Hash and place of all notes that Undo took out: only those may be deleted on other devices. */
 const UNDONE = 'undone';
-/** One note for each day, `YYYY-MM-DD.md`. */
+/** One note for each day, in the folder of its month: `daily-notes/YYYY/YYYY-MM/YYYY-MM-DD.md`. */
 export const DAILY = 'daily-notes';
+/** `daily-notes`, the folder of a year in it, or that of a month in that. */
+const DAILY_TREE = new RegExp(`^${DAILY}(?:/(\\d{4})(?:/\\1-\\d\\d)?)?$`);
 /**
  * Every change to a daily note, as `hash-after hash-before what:id path`. With it the sync can tell
  * that a changed note is the one Obsidian has, plus or minus text of the worker.
@@ -74,6 +76,15 @@ export function dayOf(file: string): string | null {
 	const day = /^(\d{4}-\d\d-\d\d)\.md$/.exec(file)?.[1];
 	const date = day ? new Date(`${day}T00:00:00Z`) : null;
 	return day && date && !isNaN(+date) && date.toISOString().startsWith(day) ? day : null;
+}
+
+/** Where the note of a day is, relative to the vault. */
+export const dailyFolder = (day: string) => `${DAILY}/${day.slice(0, 4)}/${day.slice(0, 7)}`;
+
+/** Is this the note of a day, in the folder of its month? */
+export function isDailyNote(folder: string, file: string): boolean {
+	const day = dayOf(file);
+	return !!day && folder === dailyFolder(day);
 }
 
 /** What is added to a daily note that exists: without properties and title, which it has already. */
@@ -151,7 +162,9 @@ export async function snapshot(
 				})
 			);
 		}
-		if (readOnly || !(takesNotes(relative) || relative === DAILY)) await chmod(target, 0o500);
+		// the folder of a new month or year is made in the copy by the tool that writes the note
+		if (readOnly || !(takesNotes(relative) || DAILY_TREE.test(relative)))
+			await chmod(target, 0o500);
 	};
 	const top = await lstatOrNull(vaultDir);
 	if (!top?.isDirectory()) throw new VaultError('no vault');
@@ -230,8 +243,10 @@ async function places(vaultDir: string, moved?: string) {
 }
 
 /** The real folder, or null when it is gone. A link on the way could lead out of the vault. */
-async function existing(root: string, relative: string): Promise<string | null> {
-	if (!takesNotes(relative) && relative !== DAILY) throw new VaultError('not a folder for notes');
+async function existing(root: string, relative: string, daily = false): Promise<string | null> {
+	if (!(daily ? DAILY_TREE.test(relative) : takesNotes(relative))) {
+		throw new VaultError('not a folder for notes');
+	}
 	let folder = root;
 	for (const part of relative.split('/')) {
 		folder = path.join(folder, part);
@@ -275,7 +290,7 @@ export async function publish(
 	note: Planned,
 	blocked: string[] = []
 ): Promise<'published' | 'taken' | 'gone'> {
-	if (note.folder === DAILY) return publishDaily(vaultDir, note, blocked);
+	if (isDailyNote(note.folder, note.file)) return publishDaily(vaultDir, note, blocked);
 	const { root, markers } = await places(vaultDir);
 	const draft = path.join(markers, `${note.id}.new`);
 	const done = path.join(markers, `${note.id}.done`);
@@ -349,7 +364,11 @@ async function rewrite(
 		await writeSynced(draft, next, 'w');
 		// also as a note of its own, which it becomes if it is in conflict with an edit elsewhere
 		await record(markers, CREATED, after);
-		await record(markers, ADDED, `${after} ${before} ${what}:${note.id} ${DAILY}/${note.file}`);
+		await record(
+			markers,
+			ADDED,
+			`${after} ${before} ${what}:${note.id} ${note.folder}/${note.file}`
+		);
 		// nothing of this process can come in between
 		if (sha256(readFileSync(target)) !== before) continue;
 		renameSync(draft, target);
@@ -375,17 +394,25 @@ async function publishDaily(
 	}
 	if (!before && (await has(markers, `add:${note.id}`))) return 'published';
 
-	const folder = await existing(root, DAILY);
-	if (!folder || !dayOf(note.file) || blocked.includes(DAILY)) return 'gone';
+	const place = fold(note.folder);
+	if (blocked.some((b) => place === b || place.startsWith(`${b}/`))) return 'gone';
+	let folder = await existing(root, DAILY, true);
+	if (!folder) return 'gone';
+	// the first note of a month, or of a year, makes its folder
+	for (const part of note.folder.split('/').slice(1)) folder = await realFolder(folder, part);
 	const target = path.join(folder, note.file);
 	if (!(await lstatOrNull(target))) {
 		await writeSynced(draft, note.content, 'w');
 		await record(markers, CREATED, note.sha256);
 		// Obsidian may still have the one that Undo took out
 		for (const line of await recorded(markers, UNDONE)) {
-			const [hash, ...place] = line.split(' ');
-			if (place.join(' ') !== `${DAILY}/${note.file}`) continue;
-			await record(markers, ADDED, `${note.sha256} ${hash} new:${note.id} ${DAILY}/${note.file}`);
+			const [hash, ...where] = line.split(' ');
+			if (where.join(' ') !== `${note.folder}/${note.file}`) continue;
+			await record(
+				markers,
+				ADDED,
+				`${note.sha256} ${hash} new:${note.id} ${note.folder}/${note.file}`
+			);
 		}
 		try {
 			await link(draft, target);
@@ -424,8 +451,9 @@ export async function remove(
 	note: Planned
 ): Promise<'removed' | 'changed' | 'missing'> {
 	const { root, inbox, markers } = await places(vaultDir, `${note.id}.undo`);
-	const folder = await existing(root, note.folder);
-	if (note.folder === DAILY && (await has(markers, `add:${note.id}`))) {
+	const daily = isDailyNote(note.folder, note.file);
+	const folder = await existing(root, note.folder, daily);
+	if (daily && (await has(markers, `add:${note.id}`))) {
 		return takeOut(markers, folder, note);
 	}
 	const aside = path.join(markers, `${note.id}.undo`);
@@ -488,7 +516,8 @@ export async function drafts(copy: string, paths: Iterable<string>) {
 		const folder = path.dirname(relative);
 		const name = path.basename(relative);
 		// see gate.ts: what to add to a note that exists comes in a file next to it
-		const file = folder === DAILY ? name.replace(/\.add\.md$/, '.md') : name;
+		const whole = name.replace(/\.add\.md$/, '.md');
+		const file = isDailyNote(folder, whole) ? whole : name;
 		found.push({ folder, file, content: await readFile(place, 'utf8') });
 	}
 	return found;

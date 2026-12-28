@@ -317,14 +317,15 @@ describe('notes in other folders', () => {
 describe('daily notes', () => {
 	const OLD = '# 2026-12-26\n\nMy own words.';
 	const file = '2026-12-26.md';
-	const daily = () => path.join(home, vault.DAILY, file);
+	const month = 'daily-notes/2026/2026-12';
+	const daily = () => path.join(home, month, file);
 	const text = () => readFileSync(daily(), 'utf8');
-	const add = (content = '## Call\n\nNuria rang.\n') => planned(file, content, vault.DAILY);
+	const add = (content = '## Call\n\nNuria rang.\n') => planned(file, content, month);
 	const lines = (name: string) =>
 		readFileSync(path.join(home, vault.MARKERS, name), 'utf8')
 			.split('\n')
 			.filter(Boolean);
-	beforeEach(() => mkdirSync(path.join(home, vault.DAILY)));
+	beforeEach(() => mkdirSync(path.join(home, month), { recursive: true }));
 
 	it('are created when the day has none, and undone whole', async () => {
 		const note = add('# 2026-12-26\n\nFirst.\n');
@@ -337,7 +338,7 @@ describe('daily notes', () => {
 		const again = add('# 2026-12-26\n\nSecond.\n');
 		await vault.publish(home, again);
 		assert.deepEqual(lines('added'), [
-			`${again.sha256} ${note.sha256} new:${again.id} daily-notes/${file}`
+			`${again.sha256} ${note.sha256} new:${again.id} ${month}/${file}`
 		]);
 	});
 
@@ -355,7 +356,7 @@ describe('daily notes', () => {
 		assert.ok(lines('created').includes(vault.sha256(one)));
 		assert.equal(
 			lines('added')[0],
-			`${vault.sha256(one)} ${vault.sha256(OLD)} add:${first.id} daily-notes/${file}`
+			`${vault.sha256(one)} ${vault.sha256(OLD)} add:${first.id} ${month}/${file}`
 		);
 		writeFileSync(daily(), `${text()}\nMore of mine.\n`);
 		assert.equal(await vault.remove(home, first), 'removed');
@@ -395,7 +396,7 @@ describe('daily notes', () => {
 		writeFileSync(marker(note.id, 'new'), 'half');
 		writeFileSync(
 			path.join(home, vault.MARKERS, 'added'),
-			`\n${'0'.repeat(64)} ${vault.sha256(OLD)} add:${note.id} daily-notes/${file}\n`
+			`\n${'0'.repeat(64)} ${vault.sha256(OLD)} add:${note.id} ${month}/${file}\n`
 		);
 		assert.equal(await vault.publish(home, note), 'published');
 		assert.equal(text(), `${OLD}\n\n## Call\n\nNuria rang.\n`);
@@ -411,9 +412,33 @@ describe('daily notes', () => {
 		await assert.rejects(vault.publish(home, add()), vault.VaultError);
 		assert.equal(readFileSync(path.join(dir, 'outside.md'), 'utf8'), 'outside');
 		assert.equal(await vault.publish(home, add(), ['daily-notes']), 'gone');
-		assert.equal(await vault.publish(home, planned('x.md', 'x', vault.DAILY)), 'gone');
+		assert.equal(await vault.publish(home, add(), ['daily-notes/2026']), 'gone');
+		// not of a day, in the old place right in daily-notes/, or in the folder of another month
+		for (const [name, folder] of [
+			['x.md', month],
+			[file, vault.DAILY],
+			[file, 'daily-notes/2026'],
+			[file, 'daily-notes/2026/2026-11']
+		]) {
+			await assert.rejects(vault.publish(home, planned(name, 'x', folder)), vault.VaultError);
+		}
 		rmSync(path.join(home, vault.DAILY), { recursive: true });
 		assert.equal(await vault.publish(home, add()), 'gone');
 		assert.ok(!existsSync(path.join(home, vault.DAILY)));
+	});
+
+	it('make the folder of a month or a year that has no note yet', async () => {
+		for (const day of ['2026-11-30', '2027-01-01']) {
+			const note = planned(`${day}.md`, `# ${day}\n\nFirst.\n`, vault.dailyFolder(day));
+			assert.equal(await vault.publish(home, note), 'published');
+			const place = path.join(home, 'daily-notes', day.slice(0, 4), day.slice(0, 7), `${day}.md`);
+			assert.equal(readFileSync(place, 'utf8'), note.content);
+			assert.equal(await vault.remove(home, note), 'removed');
+			assert.ok(!existsSync(place));
+		}
+		symlinkSync(dir, path.join(home, 'daily-notes/2028'));
+		const out = planned('2028-01-01.md', '# x\n\ny\n', 'daily-notes/2028/2028-01');
+		await assert.rejects(vault.publish(home, out), vault.VaultError);
+		assert.ok(!existsSync(path.join(dir, '2028-01')));
 	});
 });

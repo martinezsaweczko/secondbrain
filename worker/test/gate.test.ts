@@ -22,7 +22,13 @@ let gate: Gate;
 beforeEach(() => {
 	dir = mkdtempSync(path.join(os.tmpdir(), 'sb-gate-'));
 	copy = path.join(dir, 'vault');
-	for (const folder of ['inbox/sub', 'ideas', 'templates', 'daily-notes', '.obsidian']) {
+	for (const folder of [
+		'inbox/sub',
+		'ideas',
+		'templates',
+		'daily-notes/2026/2026-12',
+		'.obsidian'
+	]) {
 		mkdirSync(path.join(copy, folder), { recursive: true });
 	}
 	writeFileSync(path.join(dir, 'outside.md'), 'secret');
@@ -131,22 +137,52 @@ describe('writing', () => {
 		assert.equal(gate.written.size, 0);
 	});
 
-	it('allows the note of a day, and only text to add when there is one', () => {
-		writeFileSync(path.join(copy, 'daily-notes/2026-12-26.md'), 'mine');
-		refuses('Write', note('daily-notes/2026-12-26.md', '# T\n\nx'));
-		allows('Write', note('daily-notes/2026-12-26.add.md', '## T\n\nx'));
-		refuses('Write', note('daily-notes/2026-12-26.add.md', '## T\n\ny'));
-		refuses('Write', note('daily-notes/2026-12-27.add.md', '## T\n\nx'));
-		refuses('Write', note('daily-notes/2026-12-27.md', '---\na: 1\n---\n\n# Only a title\n'));
-		refuses('Write', note('daily-notes/2026-12-27.md', '<img src=x>'));
-		allows('Write', note('daily-notes/2026-12-27.md', '# T\n\nx'));
-		writeFileSync(path.join(copy, 'daily-notes/2026-12-27.md'), 'x');
-		refuses('Write', note('daily-notes/2026-12-27.add.md', '## T\n\nx'));
-		for (const file of ['2026-02-30.md', '2026-12-28-x.md', 'x.add.md', '2026/12-28.md']) {
-			refuses('Write', note(`daily-notes/${file}`, '# T\n\nx'));
+	it('allows the note of a day in the folder of its month, and only text to add when there is one', () => {
+		const month = 'daily-notes/2026/2026-12';
+		writeFileSync(path.join(copy, month, '2026-12-26.md'), 'mine');
+		refuses('Write', note(`${month}/2026-12-26.md`, '# T\n\nx'));
+		allows('Write', note(`${month}/2026-12-26.add.md`, '## T\n\nx'));
+		refuses('Write', note(`${month}/2026-12-26.add.md`, '## T\n\ny'));
+		refuses('Write', note(`${month}/2026-12-27.add.md`, '## T\n\nx'));
+		refuses('Write', note(`${month}/2026-12-27.md`, '---\na: 1\n---\n\n# Only a title\n'));
+		refuses('Write', note(`${month}/2026-12-27.md`, '<img src=x>'));
+		allows('Write', note(`${month}/2026-12-27.md`, '# T\n\nx'));
+		writeFileSync(path.join(copy, month, '2026-12-27.md'), 'x');
+		refuses('Write', note(`${month}/2026-12-27.add.md`, '## T\n\nx'));
+		for (const file of ['2026-02-30.md', '2026-12-28-x.md', 'x.add.md', 'sub/2026-12-28.md']) {
+			refuses('Write', note(`${month}/${file}`, '# T\n\nx'));
 		}
-		refuses('Write', note('Daily-Notes/2026-12-28.md', '# T\n\nx'));
 		assert.equal(gate.written.size, 2);
+	});
+
+	it('allows the first note of a month or a year, whose folder is not there yet', () => {
+		allows('Write', note('daily-notes/2026/2026-11/2026-11-30.md', '# T\n\nx'));
+		allows('Write', note('daily-notes/2027/2027-01/2027-01-01.md', '# T\n\nx'));
+		refuses('Write', note('daily-notes/2027/2027-01/2027-01-02.add.md', '## T\n\nx'));
+		symlinkSync(dir, path.join(copy, 'daily-notes/2028'));
+		refuses('Write', note('daily-notes/2028/2028-01/2028-01-01.md', '# T\n\nx'));
+		rmSync(path.join(copy, 'daily-notes'), { recursive: true });
+		refuses('Write', note('daily-notes/2027/2027-02/2027-02-01.md', '# T\n\nx'));
+		assert.equal(gate.written.size, 2);
+	});
+
+	it('refuses the note of a day anywhere but in the folder of its month, and says where it goes', () => {
+		for (const file of [
+			'daily-notes/2026-12-28.md',
+			'daily-notes/2026-12-28.add.md',
+			'daily-notes/2026/2026-12-28.md',
+			'daily-notes/2026/2026-11/2026-12-28.md',
+			'daily-notes/2025/2026-12/2026-12-28.md',
+			'daily-notes/2026/2026-12/12/2026-12-28.md',
+			'Daily-Notes/2026/2026-12/2026-12-28.md'
+		]) {
+			refuses('Write', note(file, '# T\n\nx'));
+		}
+		assert.match(
+			gate.check('Write', note('daily-notes/2026-12-28.md', '# T\n\nx')) ?? '',
+			/goes in daily-notes\/2026\/2026-12\/\./
+		);
+		assert.equal(gate.written.size, 0);
 	});
 
 	it('refuses an inbox that is a link', () => {
