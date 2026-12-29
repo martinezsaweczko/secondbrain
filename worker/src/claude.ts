@@ -57,6 +57,8 @@ export interface Conversation extends Place {
 	schema?: Record<string, unknown>;
 	/** The message Claude is writing, all of it so far. It may still turn out to use a tool. */
 	onText?: (text: string, gate: Gate) => void;
+	/** Folders in which notes that exist may be changed. */
+	editable?: string[];
 }
 
 export function when(date: Date, timeZone: string): string {
@@ -132,7 +134,8 @@ export async function converse(settings: Settings, talk: Conversation, run: Run)
 		skillsDir: path.join(settings.pluginDir, 'skills'),
 		skills: [...skills, ...talk.skills],
 		tools: talk.tools,
-		secret: settings.apiKey
+		secret: settings.apiKey,
+		editable: talk.editable
 	});
 	const hook: HookCallback = async (input) => {
 		const call = input as { tool_name?: string; tool_input?: unknown };

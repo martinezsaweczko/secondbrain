@@ -34,7 +34,12 @@
 	const notes = $derived(job?.notes ?? []);
 	const here = $derived(notes.filter((n) => n.status === 'published'));
 	const kept = $derived(notes.filter((n) => n.status === 'changed'));
-	const daily = $derived(notes.length > 0 && notes.every((n) => n.daily));
+	/** Those that reached the vault: a skipped one never did, and Undo leaves it alone. */
+	const made = $derived(notes.filter((n) => n.status !== 'skipped'));
+	const skipped = $derived(notes.filter((n) => n.status === 'skipped'));
+	const edits = $derived(made.filter((n) => n.action === 'edit').length);
+	const editing = $derived(notes.some((n) => n.action === 'edit'));
+	const daily = $derived(made.length > 0 && made.every((n) => n.daily));
 	const missing = $derived(notes.filter((n) => n.status === 'missing'));
 
 	const reasons = strings.writeFailed.reasons;
@@ -64,6 +69,55 @@
 	</form>
 {/snippet}
 
+{#snippet article(note: (typeof notes)[number])}
+	{@const t = strings.notes}
+	{@const edited = note.action === 'edit'}
+	{@const gone = note.status === 'removed' || note.status === 'missing'}
+	<article class="note">
+		<div class="flex flex-wrap items-baseline gap-x-2">
+			<svelte:element this={sub} class="t2">{note.title}</svelte:element>
+			{#if edited && note.status === 'published'}
+				<span class="soft small font-semibold">{t.changedLabel}</span>
+			{/if}
+		</div>
+		{#if note.status === 'skipped'}
+			<p class="font-semibold">{t.skipped}</p>
+		{:else if note.status === 'changed'}
+			<p class="font-semibold">{edited ? t.editKept : note.daily ? t.changedDaily : t.changed}</p>
+		{:else if note.status === 'removed'}
+			<p class="font-semibold">{edited ? t.editRemoved : t.removed}</p>
+		{:else if note.status === 'missing'}
+			<p class="font-semibold">{edited ? t.editMissing : t.missing}</p>
+		{/if}
+		{#if !gone}
+			<p class="gist">{note.text}</p>
+			<div class="meta">
+				<span><Icon name="folder" size={16} />{note.folder}</span>
+				{#if note.tags.length}<span>{note.tags.map((tag) => `#${tag}`).join(' ')}</span>{/if}
+				{#if note.links.length}<span>{t.linksTo(note.links.join(', '))}</span>{/if}
+			</div>
+			<details class="more">
+				<summary>{note.status === 'skipped' ? t.skippedWhole : t.whole}</summary>
+				<div class="said">{note.content}</div>
+			</details>
+			{#if note.href}
+				<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another app -->
+				<a class="btn sm" href={note.href} aria-label={t.openNamed(note.title)}>
+					{t.open}<Icon name="out" size={18} />
+				</a>
+			{/if}
+		{/if}
+	</article>
+{/snippet}
+
+{#snippet leftOut()}
+	{#if skipped.length}
+		<div class="sheet">
+			{#each skipped as note (note.id)}{@render article(note)}{/each}
+		</div>
+	{/if}
+{/snippet}
+
 {#if !job}
 	<div class="main stack">
 		{@render heading(strings.saved.title)}
@@ -76,7 +130,15 @@
 	{@const t = strings.writing}
 	{@const undoing = job.state === 'undoing'}
 	<div class="main stack">
-		{@render heading(undoing ? t.undoTitle : job.state === 'queued' ? t.queuedTitle : t.title)}
+		{@render heading(
+			undoing
+				? editing
+					? t.undoEditsTitle
+					: t.undoTitle
+				: job.state === 'queued'
+					? t.queuedTitle
+					: t.title
+		)}
 		<ol class="steps">
 			{#if job.state === 'queued'}
 				<li>
@@ -92,7 +154,7 @@
 				<li>
 					<span><Writing /></span>
 					<div>
-						<strong>{undoing ? t.undoNow : t.now}</strong>
+						<strong>{undoing ? (editing ? t.undoEditsNow : t.undoNow) : t.now}</strong>
 						<p class="soft small tabular-nums">{t.started(job.busyFor + ticked)}</p>
 					</div>
 				</li>
@@ -116,9 +178,10 @@
 			<svelte:element this={level} class="t2" tabindex="-1">
 				<Icon name="alert" size={24} />{t.title}
 			</svelte:element>
-			<p>{reason} {notes.length ? t.partly : t.nothing}</p>
+			<p>{reason} {notes.length ? (editing ? t.partlyEdits : t.partly) : t.nothing}</p>
 		</div>
 		{@render trouble()}
+		{@render leftOut()}
 		{@render said()}
 	</div>
 	<div class="bar">
@@ -128,9 +191,18 @@
 {:else if job.state === 'undone'}
 	{@const t = strings.notes}
 	<div class="main stack">
-		{@render heading(daily && !missing.length ? t.undoneDaily : t.undoneTitle(notes.length))}
+		{@render heading(
+			daily && !missing.length
+				? t.undoneDaily
+				: !edits
+					? t.undoneTitle(made.length)
+					: edits === made.length
+						? t.undoneEditsTitle(edits)
+						: t.undoneMixTitle
+		)}
 		<p>{missing.length ? t.undoneMissing(missing.length) : t.undone}</p>
 		{@render trouble()}
+		{@render leftOut()}
 		{@render said()}
 	</div>
 	<div class="bar">
@@ -141,48 +213,22 @@
 	{@const t = strings.notes}
 	<div class="main stack">
 		{@render heading(
-			!here.length && kept.length
-				? t.keptTitle(kept.length)
-				: daily
-					? t.dailyTitle
-					: t.title(notes.length)
+			!made.length && skipped.length
+				? t.leftTitle
+				: !here.length && kept.length
+					? t.keptTitle(kept.length)
+					: daily
+						? t.dailyTitle
+						: t.title(made.length - edits, edits)
 		)}
 		{#if job.errorCode === 'undo'}
 			<p class="rounded-[18px] bg-error-tint p-4 font-semibold text-error" role="alert">
-				{t.undoFailed}
+				{editing ? t.editUndoFailed : t.undoFailed}
 			</p>
 		{/if}
 		{@render trouble()}
 		<div class="sheet">
-			{#each notes as note (note.id)}
-				{@const gone = note.status === 'removed' || note.status === 'missing'}
-				<article class="note">
-					<svelte:element this={sub} class="t2">{note.title}</svelte:element>
-					{#if note.status === 'changed'}
-						<p class="font-semibold">{note.daily ? t.changedDaily : t.changed}</p>
-					{:else if gone}
-						<p class="font-semibold">{note.status === 'removed' ? t.removed : t.missing}</p>
-					{/if}
-					{#if !gone}
-						<p class="gist">{note.text}</p>
-						<div class="meta">
-							<span><Icon name="folder" size={16} />{note.folder}</span>
-							{#if note.tags.length}<span>{note.tags.map((tag) => `#${tag}`).join(' ')}</span>{/if}
-							{#if note.links.length}<span>{t.linksTo(note.links.join(', '))}</span>{/if}
-						</div>
-						<details class="more">
-							<summary>{t.whole}</summary>
-							<div class="said">{note.content}</div>
-						</details>
-						{#if note.href}
-							<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- another app -->
-							<a class="btn sm" href={note.href} aria-label={t.openNamed(note.title)}>
-								{t.open}<Icon name="out" size={18} />
-							</a>
-						{/if}
-					{/if}
-				</article>
-			{/each}
+			{#each notes as note (note.id)}{@render article(note)}{/each}
 		</div>
 		<p class="soft small">{notes.some((n) => n.href) ? t.sync : t.noSync}</p>
 		{#if job.suggestions.length}

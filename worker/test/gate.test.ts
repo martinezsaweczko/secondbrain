@@ -13,6 +13,7 @@ import {
 	type Gate
 } from '../src/gate.ts';
 import { parseBlocked, readSettings } from '../src/settings.ts';
+import { sha256 } from '../src/vault.ts';
 
 const skillsDir = path.resolve(import.meta.dirname, '../skills');
 let dir: string;
@@ -378,4 +379,118 @@ it('a line separator cannot hide the language of a code block', () => {
 	for (const mark of ['\u2028', '\u2029']) {
 		assert.ok(noteProblem('# A\n\n```' + mark + 'dataviewjs\n1\n```\n', ''));
 	}
+});
+
+describe('folders that are open for changes', () => {
+	let open: Gate;
+	const ok = (tool: string, input: unknown) =>
+		assert.equal(open.check(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+	const no = (tool: string, input: unknown) =>
+		assert.notEqual(open.check(tool, input), null, `${tool} ${JSON.stringify(input)}`);
+	const read = (file_path: string) => {
+		ok('Read', { file_path });
+		open.done('Read', { file_path });
+	};
+	const trip = 'holidays/2026/Lisbon Trip.md';
+
+	beforeEach(() => {
+		mkdirSync(path.join(copy, 'holidays/2026'), { recursive: true });
+		writeFileSync(path.join(copy, trip), 'old');
+		open = createGate({
+			copy,
+			skillsDir,
+			skills: [],
+			tools: [...TOOLS, REPORT],
+			secret: 'sk-1',
+			// as the owner typed it: the vault spells it otherwise
+			editable: ['Holidays']
+		});
+	});
+
+	it('take a new text for a note that was read, and keep what it held', () => {
+		no('Write', note(trip, 'new'));
+		read(trip);
+		no('Write', note(trip, '<img src=x>'));
+		no('Write', note(trip, 'a key: sk-1'));
+		ok('Write', note(trip, 'new'));
+		writeFileSync(path.join(copy, trip), 'new');
+		ok('Write', note(trip, 'newer'));
+		assert.deepEqual([...open.written], [trip]);
+		assert.deepEqual(open.before.get(trip), { content: 'old', sha256: sha256('old') });
+	});
+
+	it('take no new text for a note that was read in part, is too long, or is named unlike Obsidian', () => {
+		open.check('Read', { file_path: trip, limit: 1 });
+		open.done('Read', { file_path: trip, limit: 1 });
+		no('Write', note(trip, 'new'));
+		open.done('Read', { file_path: trip, offset: 2 });
+		no('Write', note(trip, 'new'));
+		const long = 'holidays/2026/long.md';
+		writeFileSync(path.join(copy, long), 'x'.repeat(70 * 1024));
+		read(long);
+		no('Write', note(long, 'short'));
+		const spaced = 'holidays/2026/a\u00a0b.md';
+		writeFileSync(path.join(copy, spaced), 'old');
+		read(spaced);
+		no('Write', note(spaced, 'new'));
+		assert.equal(open.written.size, 0);
+		read(trip);
+		ok('Write', note(trip, 'new'));
+	});
+
+	it('make no second folder that differs in case only, and none that Windows cannot hold', () => {
+		mkdirSync(path.join(copy, 'holidays/Trips'));
+		no('Write', note('holidays/trips/a.md'));
+		no('Write', note('holidays/TRIPS/2027/a.md'));
+		no('Write', note('holidays/aux/a.md'));
+		ok('Write', note('holidays/Trips/a.md'));
+		ok('Write', note('holidays/Trips/2027/a.md'));
+	});
+
+	it('take a note in a folder that is not there yet, if it is named like a note', () => {
+		ok('Write', note('holidays/2027/2027-01-01-maldives.md'));
+		ok('Write', note('holidays/2028/winter/oslo.md'));
+		// written again in the same run
+		writeFileSync(path.join(copy, 'holidays/2026/new.md'), 'x');
+		no('Write', note('holidays/2026/new.md', 'y'));
+		for (const file of [
+			'holidays/New Folder/a.md',
+			'holidays/.hidden/a.md',
+			'holidays/2027/A Note.md',
+			'holidays/2026/Lisbon Trip.md/a.md',
+			`holidays/${'a'.repeat(70)}/a.md`
+		]) {
+			no('Write', note(file));
+		}
+		assert.equal(open.written.size, 2);
+		assert.equal(open.before.size, 0);
+	});
+
+	it('count a changed note like a new one', () => {
+		read(trip);
+		for (let i = 0; i < MAX_NOTES; i++) ok('Write', note(`holidays/2026/n-${i}.md`));
+		no('Write', note(trip, 'new'));
+	});
+
+	it('leave every other folder as it was', () => {
+		read('ideas/plan.md');
+		no('Write', note('ideas/plan.md', 'new'));
+		no('Write', note('ideas/new/a.md'));
+		no('Write', note('inbox/old.md', 'new'));
+		no('Write', note('holidays-2/a.md'));
+		no('Write', note('templates/2027/a.md'));
+		symlinkSync(path.join(dir, 'outside.md'), path.join(copy, 'holidays/link.md'));
+		no('Read', { file_path: 'holidays/link.md' });
+		no('Write', note('holidays/link.md', 'new'));
+		symlinkSync(dir, path.join(copy, 'holidays/up'));
+		no('Write', note('holidays/up/a.md'));
+		assert.equal(open.written.size, 0);
+	});
+
+	it('are none unless the owner names them', () => {
+		gate.check('Read', { file_path: trip });
+		gate.done('Read', { file_path: trip });
+		refuses('Write', note(trip, 'new'));
+		refuses('Write', note('holidays/2027/a.md'));
+	});
 });

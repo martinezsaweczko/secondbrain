@@ -141,6 +141,20 @@
       "when": 1798299576077,
       "tag": "0019_recording_models",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "5",
+      "when": 1798576891330,
+      "tag": "0020_editable_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1798576892870,
+      "tag": "0021_note_edits",
+      "breakpoints": true
     }
   ]
 }

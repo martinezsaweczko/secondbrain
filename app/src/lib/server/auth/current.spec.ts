@@ -29,6 +29,7 @@ const row = (over: Partial<UserRow> = {}): UserRow => ({
 	lastLoginAt: null,
 	historyMonths: 6,
 	speechModel: 'whisper',
+	editableFolders: null,
 	...over
 });
 

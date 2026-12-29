@@ -74,9 +74,10 @@ export async function entryOf(db: Db, user: CurrentUser, id: string) {
 			/** As the list calls it, if its notes gave it a name. */
 			title: found?.notes[0]?.title ?? null,
 			undone: job === 'undone',
-			notes: (found?.notes ?? []).map(({ title, status, folder, file }) => ({
+			notes: (found?.notes ?? []).map(({ title, status, action, folder, file }) => ({
 				title,
 				status,
+				action,
 				href: vaultName ? obsidianLink(vaultName, folder, file) : null
 			}))
 		}

@@ -397,6 +397,16 @@
 	.fields small {
 		font-weight: 400;
 	}
+	.fields textarea {
+		font-weight: 400;
+		width: 100%;
+		padding: 12px 14px;
+		border: 1px solid var(--t-control);
+		border-radius: 14px;
+		background: var(--t-sheet);
+		color: var(--t-ink);
+		font-size: 17px;
+	}
 	.fields input {
 		font-weight: 400;
 		width: 100%;

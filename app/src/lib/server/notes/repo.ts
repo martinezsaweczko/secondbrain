@@ -6,7 +6,7 @@
 import { and, eq } from 'drizzle-orm';
 import { UUID } from '../../recording.ts';
 import type { Db } from '../db/index.ts';
-import { noteJobs, recordings, type NoteRow } from '../db/schema.ts';
+import { noteJobs, recordings, users, type NoteRow } from '../db/schema.ts';
 import { noText } from '../db/sql.ts';
 import type { Outcome } from '../recordings/repo.ts';
 import { notesOf } from './queue.ts';
@@ -111,6 +111,14 @@ export const discardText = (db: Db, userId: number, id: string) =>
 			.where(eq(recordings.id, id));
 		return 'ok';
 	});
+
+/** A list from `parseEditable`; an empty one is stored as none. */
+export async function setEditableFolders(db: Db, userId: number, folders: string[]) {
+	await db
+		.update(users)
+		.set({ editableFolders: folders.length ? JSON.stringify(folders) : null })
+		.where(eq(users.id, userId));
+}
 
 export interface Notes {
 	job: typeof noteJobs.$inferSelect;

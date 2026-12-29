@@ -45,7 +45,9 @@ export const users = mysqlTable('users', {
 	/** How long finished recordings and questions are kept. 0: forever. */
 	historyMonths: int('history_months').notNull().default(6),
 	/** One of SPEECH_MODELS. Text, not an enum: a new model then needs no migration. */
-	speechModel: varchar('speech_model', { length: 16 }).notNull().default('whisper')
+	speechModel: varchar('speech_model', { length: 16 }).notNull().default('whisper'),
+	/** The folders Claude may change notes in: a JSON array (see notes/folders.ts). Null: none. */
+	editableFolders: text('editable_folders')
 });
 
 export type UserRow = typeof users.$inferSelect;
@@ -183,10 +185,22 @@ export const noteJobs = mysqlTable(
 
 /**
  * `planned`: decided, and perhaps in the vault already. `published`: in the vault. After Undo:
- * `removed`; `changed`, edited since and so kept; `missing`, no longer where it was put.
+ * `removed`, or for an edit put back as it was; `changed`, edited since and so kept; `missing`, no
+ * longer where it was put. `skipped`: an edit not made, as the note changed while Claude worked.
  */
-export const NOTE_STATUSES = ['planned', 'published', 'removed', 'changed', 'missing'] as const;
+export const NOTE_STATUSES = [
+	'planned',
+	'published',
+	'removed',
+	'changed',
+	'missing',
+	'skipped'
+] as const;
 export type NoteStatus = (typeof NOTE_STATUSES)[number];
+
+/** A new note (or text added to a daily note), or a change to a note that was there. */
+export const NOTE_ACTIONS = ['create', 'edit'] as const;
+export type NoteAction = (typeof NOTE_ACTIONS)[number];
 
 /** The notes of a job, stored before any reaches the vault: a crash resumes from here. */
 export const notes = mysqlTable(
@@ -206,6 +220,10 @@ export const notes = mysqlTable(
 		/** Of the content as created: Undo removes only a file that still has it. */
 		sha256: char('sha256', { length: 64 }).notNull(),
 		status: mysqlEnum('status', NOTE_STATUSES).notNull().default('planned'),
+		action: mysqlEnum('action', NOTE_ACTIONS).notNull().default('create'),
+		/** Of an edit: the note as it was, for Undo, and its hash. */
+		beforeContent: mediumtext('before_content'),
+		beforeSha256: char('before_sha256', { length: 64 }),
 		createdAt: datetime('created_at', { fsp: 3 }).notNull()
 	},
 	(table) => [uniqueIndex('notes_recording_position_uq').on(table.recordingId, table.position)]

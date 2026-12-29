@@ -442,3 +442,162 @@ describe('daily notes', () => {
 		assert.ok(!existsSync(path.join(dir, '2028-01')));
 	});
 });
+
+describe('folders that are open for changes', () => {
+	const open = ['Projects/kitchen', 'holidays'];
+	const place = 'projects/kitchen';
+	const OLD = '# Plan\n\nMy own words.\n';
+	const NEW = '# Plan\n\nMy own words.\n\n## Dates\n\n2027-01-01.\n';
+	const plan = () => path.join(home, place, 'plan.md');
+	const text = () => readFileSync(plan(), 'utf8');
+	const changed = (content = NEW, folder = place) => ({
+		...planned('plan.md', content, folder),
+		beforeContent: OLD,
+		beforeSha256: vault.sha256(OLD)
+	});
+	const steps = () =>
+		readFileSync(path.join(home, vault.MARKERS, 'added'), 'utf8')
+			.split('\n')
+			.filter(Boolean);
+	beforeEach(() => writeFileSync(plan(), OLD));
+
+	it('can be written in the private copy, and are there even when the vault has none', async () => {
+		await vault.snapshot(home, copy, [], { editable: open });
+		writeFileSync(path.join(copy, place, 'plan.md'), 'new');
+		writeFileSync(path.join(copy, 'holidays/new.md'), 'x');
+		mkdirSync(path.join(copy, 'holidays/2027'));
+		assert.throws(() => writeFileSync(path.join(copy, 'people/nuria-ferrandiz.md'), 'x'), {
+			code: 'EACCES'
+		});
+		assert.ok(!existsSync(path.join(home, 'holidays')));
+		assert.equal(text(), OLD);
+	});
+
+	it('keep the spelling of the vault, stay closed for a question, and hidden when blocked', async () => {
+		mkdirSync(path.join(home, 'Holidays'));
+		await vault.snapshot(home, copy, ['projects'], { editable: open });
+		assert.ok(existsSync(path.join(copy, 'Holidays')));
+		assert.ok(!existsSync(path.join(copy, 'holidays')));
+		assert.ok(!existsSync(path.join(copy, 'projects')));
+		await vault.removeCopy(copy);
+		await vault.snapshot(home, copy, [], { readOnly: true, editable: open });
+		assert.ok(!existsSync(path.join(copy, 'holidays')));
+		assert.throws(() => writeFileSync(path.join(copy, place, 'plan.md'), 'new'), {
+			code: 'EACCES'
+		});
+	});
+
+	it('get the new text of a note, once, and Undo puts the old one back', async () => {
+		const note = changed();
+		assert.equal(await vault.change(home, note, open), 'published');
+		assert.equal(text(), NEW);
+		assert.equal(await vault.change(home, note, open), 'published');
+		assert.deepEqual(steps(), [
+			`${note.sha256} ${note.beforeSha256} edit:${note.id} ${place}/plan.md`
+		]);
+		assert.ok(
+			readFileSync(path.join(home, vault.MARKERS, 'created'), 'utf8').includes(note.sha256)
+		);
+		assert.equal(await vault.restore(home, note), 'removed');
+		assert.equal(text(), OLD);
+		assert.equal(await vault.restore(home, note), 'removed');
+		assert.equal(
+			steps()[1],
+			`${note.beforeSha256} ${note.sha256} unedit:${note.id} ${place}/plan.md`
+		);
+		assert.ok(!markers().some((name) => name.endsWith('.new')));
+	});
+
+	it('leave a note alone that is not what Claude read, is gone, or is elsewhere', async () => {
+		writeFileSync(plan(), 'mine now');
+		assert.equal(await vault.change(home, changed(), open), 'skipped');
+		assert.equal(text(), 'mine now');
+		writeFileSync(plan(), OLD);
+		assert.equal(await vault.change(home, changed(), []), 'skipped');
+		assert.equal(await vault.change(home, changed(), ['projects/kitchen-2']), 'skipped');
+		assert.equal(await vault.change(home, changed(), open, ['projects']), 'skipped');
+		assert.equal(await vault.change(home, changed(NEW, 'holidays'), open), 'skipped');
+		assert.equal(await vault.change(home, { ...changed(), file: '../plan.md' }, open), 'skipped');
+		assert.equal(text(), OLD);
+		assert.ok(!existsSync(path.join(home, 'holidays')));
+		assert.ok(!existsSync(path.join(home, vault.MARKERS, 'added')));
+	});
+
+	it('do not follow a link put in the place of a note, and leave a folder there alone', async () => {
+		writeFileSync(path.join(dir, 'outside.md'), OLD);
+		unlinkSync(plan());
+		symlinkSync(path.join(dir, 'outside.md'), plan());
+		assert.equal(await vault.change(home, changed(), open), 'skipped');
+		assert.equal(await vault.restore(home, changed()), 'missing');
+		assert.equal(readFileSync(path.join(dir, 'outside.md'), 'utf8'), OLD);
+		unlinkSync(plan());
+		mkdirSync(plan());
+		assert.equal(await vault.change(home, changed(), open), 'skipped');
+	});
+
+	it('leave a note alone whose name Obsidian Sync would write otherwise', async () => {
+		const note = { ...changed(), file: 'a\u00a0b.md' };
+		writeFileSync(path.join(home, place, note.file), OLD);
+		assert.equal(await vault.change(home, note, open), 'skipped');
+		assert.equal(readFileSync(path.join(home, place, note.file), 'utf8'), OLD);
+	});
+
+	it('are put back by a second Undo, when the first was written down and not done', async () => {
+		const note = changed();
+		await vault.change(home, note, open);
+		// all but the last step, and the markers swept since
+		writeFileSync(
+			path.join(home, vault.MARKERS, 'added'),
+			`\n${note.beforeSha256} ${note.sha256} unedit:${note.id} ${place}/plan.md\n`,
+			{ flag: 'a' }
+		);
+		assert.equal(await vault.restore(home, note), 'removed');
+		assert.equal(text(), OLD);
+		// done, and the person wrote in it since
+		writeFileSync(plan(), 'mine now');
+		assert.equal(await vault.restore(home, note), 'changed');
+		assert.equal(text(), 'mine now');
+	});
+
+	it('get nothing back that is not the text that was kept', async () => {
+		const note = changed();
+		await vault.change(home, note, open);
+		assert.equal(await vault.restore(home, { ...note, beforeContent: 'another text' }), 'changed');
+		assert.equal(await vault.restore(home, { ...note, beforeContent: null }), 'changed');
+		assert.equal(text(), NEW);
+	});
+
+	it('use the folder that is there when one is asked for in another case', async () => {
+		mkdirSync(path.join(home, 'holidays/Trips'), { recursive: true });
+		const trip = planned('a.md', '# A\n', 'holidays/trips/2027');
+		assert.equal(await vault.publish(home, trip, [], open), 'published');
+		assert.deepEqual(readdirSync(path.join(home, 'holidays')), ['Trips']);
+		assert.ok(existsSync(path.join(home, 'holidays/Trips/2027/a.md')));
+	});
+
+	it('keep a note that was changed again, and say when it is gone', async () => {
+		const note = changed();
+		await vault.change(home, note, open);
+		writeFileSync(plan(), `${NEW}\nAnd more of mine.\n`);
+		assert.equal(await vault.restore(home, note), 'changed');
+		assert.equal(text(), `${NEW}\nAnd more of mine.\n`);
+		unlinkSync(plan());
+		assert.equal(await vault.restore(home, note), 'missing');
+	});
+
+	it('take a note in a folder that is not there yet, and no other folder does', async () => {
+		const trip = planned('2027-01-01-maldives.md', '# Maldives\n', 'holidays/2027');
+		assert.equal(await vault.publish(home, trip, [], []), 'gone');
+		assert.ok(!existsSync(path.join(home, 'holidays')));
+		assert.equal(await vault.publish(home, trip, [], open), 'published');
+		assert.equal(
+			readFileSync(path.join(home, 'holidays/2027/2027-01-01-maldives.md'), 'utf8'),
+			trip.content
+		);
+		assert.equal(await vault.remove(home, trip), 'removed');
+		symlinkSync(dir, path.join(home, 'holidays/2028'));
+		const out = planned('a.md', 'x', 'holidays/2028/winter');
+		await assert.rejects(vault.publish(home, out, [], open), vault.VaultError);
+		assert.ok(!existsSync(path.join(dir, 'winter')));
+	});
+});

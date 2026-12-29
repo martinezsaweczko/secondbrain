@@ -191,11 +191,24 @@ Since 2026-12-27 the worker may create the note of a day and add text at the end
 - Each change is written to `.secondbrain/added` first: hash after, hash before, path. `gate.mjs` and `guard.mjs` let a changed daily note pass only if these steps lead from it back to what Obsidian Sync has. An older copy, or text on top of another version, does not pass.
 - Undo takes out the added text if it is there once and unchanged, whatever else was written in the note since.
 - In the download-only pass, Obsidian Headless replaces a local file that has a newer version elsewhere without keeping it. So `guard.mjs keep` puts daily notes with unsent text in `/state/unsent` first, and `restore` brings back a replaced one as "(Conflicted copy secondBrain ...)". While two-way sync runs, the program makes such a copy itself.
-- The first note of a month or of a year makes its folder, in the copy and then in the vault. No other folder is ever made.
+- The first note of a month or of a year makes its folder, in the copy and then in the vault. The only other folders ever made are in the folders open for changes.
 - Without a `daily-notes/` folder, the text becomes `inbox/YYYY-MM-DD-daily-note.md`.
 - Left open: with `pull-only` for daily use, added text is lost from the server's copy when the note changes elsewhere (it stays in the app). And if the sync writes the note in the instant between the last look and the replacement, the sync refuses until someone looks; Obsidian still has the newer text.
 
-To allow changes to other existing notes later, think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
+#### Folders open for changes
+
+Since 2026-12-29 the vault's owner can name folders in which the app may do more (user decision; asked for holiday checklists in `holidays/`). The list is in Settings, stored with the user (`users.editable_folders`), empty by default, and changing it needs a sign-in less than 10 minutes old. `templates/`, `daily-notes/` and hidden folders cannot be on it. In a listed folder and the folders in it:
+
+- **A note that exists may get a new text.** Claude reads it in its private copy, where it is writable, and writes it whole. The gate keeps what it held before; `notes.ts` makes an `edit` of it, with the old text and its hash. `vault.change` replaces the real note in one step, as for a daily note, and only if it still is what Claude read; otherwise the note is `skipped` and its new text stays in the app. Undo (`vault.restore`) puts the old text back if the note still is what was written, and keeps it otherwise.
+- **A folder that is missing is made** for a new note, the listed folder itself included, named in lowercase with hyphens. Everywhere else a new note still needs a folder that exists.
+- Each change is written to `.secondbrain/added` first, as `edit` or `unedit` with hash after, hash before and path. The sync lets a changed note outside `inbox/` pass only if such steps lead from it back to what Obsidian Sync has, so an older copy does not pass, with one exception that daily notes have too: after Undo both directions are written down, so a copy that holds the text from before the change passes as well. A step counts only for a Markdown note that is not hidden, a template or in `daily-notes/`, and `add`, `cut` and `new` count only for the note of a day.
+- **The sync does not know the list.** It has no database, and the worker has no way to tell it but the vault. So the list is held by the worker alone (gate, copy, `vault.change`), and the sync holds what it can check: that every change of an existing note is one the worker wrote down, step by step. Before, it also knew by the path that only a daily note could change.
+- `guard.mjs keep` and `restore` now cover these notes too: a new text that the download replaces comes back as "(Conflicted copy secondBrain ...)".
+- Claude has to read the whole note first, without offset or limit, and a note of more than 64 KB cannot be changed: what it did not see would be lost. A note whose name Obsidian Sync would spell otherwise cannot be changed either, and no folder is made beside one that differs in case only.
+- Not possible: a note with HTML, a web image or a code block that runs cannot be written again, because the check of new notes applies to the whole text. Moving, renaming and deleting notes are not built.
+- The setting is read when Claude starts and again before each note is written, so a folder that was closed meanwhile is left alone. Undo of a change still works after its folder is closed.
+
+To allow more changes to existing notes later, think again about each row above. When updating Obsidian Headless, compare its source with `gate.mjs` and `guard.mjs` first; a test fails until the version in it is changed.
 
 If it refuses, it says which files. Check the volume first. If the vault itself is damaged, copy unsent notes out of `inbox/`, then run `once` with `SYNC_MODE=mirror-remote`: it makes the server's copy equal to Obsidian Sync, removes everything else and sends nothing.
 
@@ -210,7 +223,7 @@ Kubernetes: one replica, `Recreate`; `/vault` and `/state` on persistent volumes
 - The worker uses the Claude Agent SDK, not the plain Messages API. Skills on the plain API run in Anthropic's own container, which cannot reach the vault copy. The SDK runs in our container and reads `CLAUDE.md` and skills from disk.
 - Working folder: a private copy of the vault for each run, so `templates/` apply and later changes arrive through Sync. The SDK loads no settings from it; the worker passes the text of the root `CLAUDE.md` itself.
 - Skills shipped in the image: `obsidian-markdown` (from its public MIT repository), plus a new `voice-to-notes`. Not `obsidian-cli` (needs the desktop app) or `defuddle` (needs the web).
-- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. The app only creates files and adds to daily notes, so it links from the new note and suggests the rest.
+- `CLAUDE.md` has rules that edit existing notes, such as linking a new note from its project. Outside the folders open for changes the app only creates files and adds to daily notes, so it links from the new note and suggests the rest.
 - Tools: read and search the vault, create files in existing folders. No Bash and no web. Enforce this in code (a `PreToolUse` hook) and with file permissions, not only in the prompt.
 - Limit turns and cost for each run (`maxTurns`, `maxBudgetUsd`). Start with Sonnet 5.6.
 - Set the SDK's `skills` option to `obsidian-markdown` and `voice-to-notes`. The SDK still listed its built-in skills at start-up in the trial, so the worker's hook must also refuse any other skill.
@@ -225,9 +238,9 @@ Built in `whisper/`; see `whisper/README.md` for usage and results. There are tw
 
 ## Safeguards (proposed)
 
-- The app creates notes and adds text at the end of daily notes. It never changes what is in an existing note.
+- The app creates notes and adds text at the end of daily notes. It changes what is in an existing note only in the folders that the owner opened for changes (see "Folders open for changes"), and Undo puts the old text back.
 - Blocked folders are a setting for each vault, empty by default (user decision, 2026-12-25). The tools enforce it for both Save and Ask, not only the prompt. Anything the agent reads goes to the AI provider.
-- No Git snapshot is needed: the worker only creates files and adds to daily notes, and Undo takes out only what it finds unchanged.
+- No Git snapshot is needed: the worker only creates files, adds to daily notes and, in the folders open for changes, replaces a note by a new text whose old one MySQL keeps. Undo takes out or puts back only what it finds unchanged.
 
 ## Code to reuse (sibling folders in `/home/david/Externo`)
 

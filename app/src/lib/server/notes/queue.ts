@@ -9,7 +9,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import type { Db } from '../db/index.ts';
-import { noteJobs, noteRuns, notes, recordings, type NoteRow } from '../db/schema.ts';
+import {
+	noteJobs,
+	noteRuns,
+	notes,
+	recordings,
+	users,
+	type NoteAction,
+	type NoteRow
+} from '../db/schema.ts';
 import { affected, fromNow, now, retried } from '../db/sql.ts';
 
 export const MAX_ATTEMPTS = 3;
@@ -33,6 +41,10 @@ export interface Draft {
 	title: string;
 	content: string;
 	sha256: string;
+	/** Default 'create'. */
+	action?: NoteAction;
+	/** Of an edit: the note as it was. */
+	before?: { content: string; sha256: string };
 }
 
 /** Only the holder of a live lease may write. */
@@ -115,8 +127,11 @@ export async function plan(
 		)) as unknown as [unknown[]];
 		if (!mine.length) return false;
 		await tx.insert(notes).values(
-			drafts.map((draft, position) => ({
+			drafts.map(({ action = 'create', before, ...draft }, position) => ({
 				...draft,
+				action,
+				beforeContent: before?.content ?? null,
+				beforeSha256: before?.sha256 ?? null,
 				id: randomUUID(),
 				recordingId: job.id,
 				position,
@@ -180,7 +195,10 @@ async function end(
 /** Every planned note is in the vault. */
 export const complete = (db: Db, job: NoteJob) => end(db, job, { state: 'done' });
 
-/** Every note was removed, or could not be: a note changed since then stays, and the job `done`. */
+/**
+ * Every note was removed or put back, or could not be: a note changed since then stays, and the
+ * job `done`.
+ */
 export async function completeUndo(db: Db, job: NoteJob) {
 	const kept = (await notesOf(db, job.id)).some((note) => note.status === 'changed');
 	return end(db, job, { state: kept ? 'done' : 'undone' });
@@ -280,6 +298,20 @@ export async function endRun(db: Db, id: number, run: Run) {
 		.where(eq(noteRuns.id, id));
 }
 
+/** The folders in which this person lets Claude change notes. None when nothing usable is stored. */
+export async function editableFolders(db: Db, ownerEmail: string): Promise<string[]> {
+	const [row] = await db
+		.select({ stored: users.editableFolders })
+		.from(users)
+		.where(sql`${users.email} = ${ownerEmail}`);
+	try {
+		const list: unknown = JSON.parse(row?.stored ?? '[]');
+		return Array.isArray(list) && list.every((folder) => typeof folder === 'string') ? list : [];
+	} catch {
+		return [];
+	}
+}
+
 /** Which of these notes may still need their marker in the vault (see the worker's vault.ts). */
 export async function unfinished(db: Db, ids: string[]): Promise<Set<string>> {
 	if (!ids.length) return new Set();
@@ -290,6 +322,8 @@ export async function unfinished(db: Db, ids: string[]): Promise<Set<string>> {
 		.where(
 			and(
 				sql`${notes.id} IN ${ids}`,
+				// never written, so nothing of it is in the vault
+				sql`${notes.status} <> 'skipped'`,
 				sql`(${notes.status} = 'planned' OR ${noteJobs.state} = 'undoing')`
 			)
 		);

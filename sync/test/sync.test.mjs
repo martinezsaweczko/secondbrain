@@ -554,3 +554,114 @@ test('daily notes: nothing is put aside twice, or when the download changes noth
 	run('run', download(`${MONTH}/2026-12-27.md`, 'mine'));
 	assert.equal(dailyNotes().length, 3);
 });
+
+// ---- notes in the folders that the owner opened for changes ----
+
+const TRIP = 'holidays/2027/2027-01-01-maldives.md';
+const stepped = (kind, after, before, file = TRIP) => {
+	mkdirSync(path.join(vault, '.secondbrain'), { recursive: true });
+	appendFileSync(
+		path.join(vault, '.secondbrain/added'),
+		`\n${sha256(after)} ${sha256(before)} ${kind}:x ${file}\n`
+	);
+};
+const gateStops = ([action, file, message]) => {
+	const gate = spawnSync(
+		process.execPath,
+		[
+			`--import=${path.join(SYNC, 'gate.mjs')}`,
+			'-e',
+			`console.log(${JSON.stringify(action)}, ${JSON.stringify(file)});
+			Object.create(WebSocket.prototype).send(${JSON.stringify(JSON.stringify(message))})`
+		],
+		{ encoding: 'utf8', env: { ...process.env, SYNC_GATE: 'inbox', VAULT_DIR: vault, STATE_DIR: state } }
+	);
+	assert.match(gate.stderr, /STOPPED before sending/);
+};
+
+test('changed notes: a new text that the worker wrote down may leave, and Undo of it', () => {
+	serverHas(TRIP, 'old');
+	write(TRIP, 'new');
+	stepped('edit', 'new', 'old');
+	assert.equal(send([upload(TRIP)]).status, 0);
+	serverHas(TRIP, 'new');
+	write(TRIP, 'old');
+	stepped('unedit', 'old', 'new');
+	const result = send([upload(TRIP)]);
+	assert.equal(result.status, 0, result.output);
+	assert.equal(sent().length, 2);
+});
+
+test('changed notes: one that the worker made, changed and took out again may be deleted', () => {
+	// Obsidian Sync still has the changed text: both Undos came before the sync did
+	serverHas(TRIP, 'n2');
+	stepped('edit', 'n2', 'n1');
+	stepped('unedit', 'n1', 'n2');
+	undone(TRIP, 'n1');
+	const result = send([remove(TRIP)]);
+	assert.equal(result.status, 0, result.output);
+});
+
+for (const [name, prepare, file = TRIP] of [
+	['a change that nobody wrote down', () => (serverHas(TRIP, 'old'), write(TRIP, 'new'))],
+	[
+		'an older copy',
+		() => (serverHas(TRIP, 'new'), write(TRIP, 'old'), stepped('edit', 'new', 'old'))
+	],
+	[
+		'a step of another kind',
+		() => (serverHas(TRIP, 'old'), write(TRIP, 'new'), stepped('add', 'new', 'old'))
+	],
+	[
+		'a new text on top of another version',
+		() => (serverHas(TRIP, 'theirs'), write(TRIP, 'new'), stepped('edit', 'new', 'old'))
+	],
+	[
+		'a template',
+		() => (
+			serverHas('templates/trip.md', 'old'),
+			write('templates/trip.md', 'new'),
+			stepped('edit', 'new', 'old', 'templates/trip.md')
+		),
+		'templates/trip.md'
+	],
+	[
+		'a file that is not a note',
+		() => (
+			serverHas('holidays/map.canvas', 'old'),
+			write('holidays/map.canvas', 'new'),
+			stepped('edit', 'new', 'old', 'holidays/map.canvas')
+		),
+		'holidays/map.canvas'
+	]
+]) {
+	test(`changed notes: the start and the gate stop ${name}`, () => {
+		prepare();
+		refused(run('run'), /changed: /);
+		gateStops(upload(file));
+	});
+}
+
+test('changed notes: a new text that the download replaces comes back next to the newer note', () => {
+	serverHas(TRIP, 'old');
+	write(TRIP, 'new');
+	stepped('edit', 'new', 'old');
+	created('new');
+	const result = run('run', download(TRIP, 'old, edited on the phone'));
+	assert.match(result.output, /Kept both versions/);
+	const [copy] = readdirSync(path.join(vault, 'holidays/2027')).sort();
+	assert.match(copy, /^2027-01-01-maldives \(Conflicted copy secondBrain \d{14}\)\.md$/);
+	assert.equal(readFileSync(path.join(vault, 'holidays/2027', copy), 'utf8'), 'new');
+	assert.equal(readFileSync(path.join(vault, TRIP), 'utf8'), 'old, edited on the phone');
+	assert.deepEqual(readdirSync(path.join(state, 'unsent')), []);
+});
+
+test('changed notes: one that was put aside under its name alone, by an older version, comes back', () => {
+	serverHas(DAY, 'a, edited on the phone');
+	write(DAY, 'a, edited on the phone');
+	mkdirSync(path.join(state, 'unsent'), { recursive: true });
+	writeFileSync(path.join(state, 'unsent/2026-12-26.md'), 'ab');
+	created('ab');
+	assert.match(run('run').output, /Kept both versions/);
+	assert.equal(dailyNotes().length, 2);
+});

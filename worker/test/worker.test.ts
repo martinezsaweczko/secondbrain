@@ -902,3 +902,98 @@ describe('the log', () => {
 		}
 	});
 });
+
+describe('folders that are open for changes', () => {
+	const trip = 'holidays/2027/2027-01-01-maldives.md';
+	const oslo = 'holidays/2028/2028-02-01-oslo.md';
+	const OLD = body('Maldivas');
+	const NEW = OLD.replace('Texto.', 'Texto.\n\nSalida: 2027-01-01.');
+	const now = () => readFileSync(path.join(home, trip), 'utf8');
+	const changing = () =>
+		steps(
+			[call('Read', { file_path: trip })],
+			[
+				call('Write', { file_path: trip, content: NEW }),
+				call('Write', { file_path: oslo, content: body('Oslo') })
+			]
+		);
+	const rows = async (id: string) =>
+		(await queue.notesOf(t.db, id)).map((n) => [n.action, n.status, `${n.folder}/${n.file}`]);
+
+	beforeEach(async () => {
+		mkdirSync(path.join(home, 'holidays/2027'), { recursive: true });
+		writeFileSync(path.join(home, trip), OLD);
+		await sql('UPDATE users SET editable_folders = ? WHERE id = ?', [
+			JSON.stringify(['Holidays']),
+			ana
+		]);
+	});
+
+	it('a note there is changed, a folder is made, and Undo puts all of it back', async () => {
+		const before = everything();
+		claude.script = changing();
+		const id = await approved();
+		await next();
+		assert.equal((await job(id)).state, 'done');
+		assert.equal(now(), NEW);
+		assert.equal(readFileSync(path.join(home, oslo), 'utf8'), body('Oslo'));
+		assert.deepEqual(await rows(id), [
+			['edit', 'published', trip],
+			['create', 'published', oslo]
+		]);
+		const [row] = await queue.notesOf(t.db, id);
+		assert.deepEqual([row.beforeContent, row.beforeSha256], [OLD, vault.sha256(OLD)]);
+		assert.match(claude.requests.join(), /In these folders, and the folders in them/);
+
+		assert.equal(await undoNotes(t.db, ana, id), 'ok');
+		await next();
+		assert.equal((await job(id)).state, 'undone');
+		assert.deepEqual(await statuses(id), ['removed', 'removed']);
+		assert.deepEqual(everything(), before);
+	});
+
+	it('a note that changed while Claude wrote is left as it is', async () => {
+		const script = changing();
+		claude.script = (turn) => {
+			if (turn.n === 2) writeFileSync(path.join(home, trip), 'mine now');
+			return script(turn);
+		};
+		const id = await approved();
+		await next();
+		assert.equal(now(), 'mine now');
+		assert.deepEqual(await statuses(id), ['skipped', 'published']);
+		assert.equal((await job(id)).state, 'done');
+	});
+
+	it('closed again before the note is written, it is left as it is', async () => {
+		claude.script = changing();
+		const id = await approved();
+		await next({
+			ask: async (...args) => {
+				const result = await write(...args);
+				await sql('UPDATE users SET editable_folders = NULL');
+				return result;
+			}
+		});
+		assert.equal(now(), OLD);
+		assert.deepEqual((await statuses(id))[0], 'skipped');
+	});
+
+	it('nothing there can be changed unless the owner says so', async () => {
+		await sql('UPDATE users SET editable_folders = NULL');
+		claude.script = steps(
+			[call('Read', { file_path: trip })],
+			[
+				call('Write', { file_path: trip, content: NEW }),
+				call('Write', { file_path: oslo, content: NEW })
+			],
+			[writes('one.md')]
+		);
+		const id = await approved();
+		await next();
+		assert.equal(now(), OLD);
+		assert.ok(!existsSync(path.join(home, 'holidays/2028')));
+		assert.deepEqual(await rows(id), [['create', 'published', 'inbox/one.md']]);
+		assert.doesNotMatch(claude.requests.join(), /In these folders/);
+	});
+});

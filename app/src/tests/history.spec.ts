@@ -12,6 +12,7 @@ import type { OpenQuestion } from '../lib/server/questions/open.ts';
 import { MAX_OPEN } from '../lib/server/questions/repo.ts';
 import { MAX_QUESTION } from '../lib/server/recordings/queue.ts';
 import type { Settings } from '../lib/server/settings.ts';
+import { strings } from '../lib/strings.ts';
 
 const state = vi.hoisted(() => ({ settings: {} as Settings }));
 vi.mock('#lib/server/config.ts', () => ({ config: () => state.settings }));
@@ -63,18 +64,20 @@ interface Call {
 	body?: string;
 	/** Asked for by the page itself, not as a document. */
 	data?: boolean;
+	/** When this session was signed in with Google. */
+	signedInAt?: Date | null;
 }
 
 /** What a handler answers this person: the status, where it leads and what it returned. */
 async function call(
 	who: Person,
 	handler: unknown,
-	{ id, query, fields, headers, body, data }: Call = {}
+	{ id, query, fields, headers, body, data, signedInAt }: Call = {}
 ) {
 	const url = new URL(`http://localhost/x${query ?? ''}`);
 	const sent = body ?? (fields && new URLSearchParams(fields));
 	const event = {
-		locals: { user: who },
+		locals: { user: who, signedInAt },
 		params: { id: id ?? '' },
 		depends: () => {},
 		isDataRequest: !!data,
@@ -489,6 +492,67 @@ describe('the speech model', () => {
 		const known = await recording(ana, 0, null, { heardBy: 'parakeet' });
 		expect(await entry(ana, known)).toMatchObject({ heardBy: 'parakeet' });
 		expect(await entry(ana, await recording(ana, 0, null))).toMatchObject({ heardBy: null });
+	});
+});
+
+describe('the folders Claude may change', () => {
+	const t2 = strings.settings.folders;
+	const save = (
+		who: Person,
+		fields: Record<string, string>,
+		signedInAt: Date | null = new Date()
+	) => call(who, settings.actions.folders, { fields, query: '?/folders', signedInAt });
+	const load = async (who: NonNullable<Person>, signedInAt: Date | null = new Date()) =>
+		(await call(who, settings.load, { signedInAt })).data;
+	const stored = async (who: NonNullable<Person>) =>
+		(await t.db.select().from(users).where(eq(users.id, who.id)))[0].editableFolders;
+
+	it('are saved by the owner of the vault, and shown back', async () => {
+		expect(await load(ana)).toMatchObject({ vault: { folders: [], recent: true } });
+		const saved = await save(ana, { folders: 'Holidays/\r\nprojects/kitchen\r\n' });
+		expect(saved.to).toBe('/settings?done=folders#folders');
+		expect(await stored(ana)).toBe('["Holidays","projects/kitchen"]');
+		expect(await load(ana)).toMatchObject({
+			vault: { folders: ['Holidays', 'projects/kitchen'] }
+		});
+		await save(ana, { folders: ' ' });
+		expect(await stored(ana)).toBeNull();
+	});
+
+	it('are the owner’s business only', async () => {
+		expect((await save(bea, { folders: 'holidays' })).status).toBe(403);
+		expect((await save(null, { folders: 'holidays' })).status).toBe(401);
+		expect(await load(bea)).toMatchObject({ vault: null });
+		expect([await stored(ana), await stored(bea)]).toEqual([null, null]);
+	});
+
+	it('need a sign-in in the last 10 minutes', async () => {
+		for (const signedInAt of [new Date(Date.now() - 11 * 60_000), null]) {
+			expect(await save(ana, { folders: 'holidays' }, signedInAt)).toMatchObject({
+				status: 403,
+				data: { message: t2.errors.again, about: 'folders', typed: 'holidays' }
+			});
+			expect(await load(ana, signedInAt)).toMatchObject({ vault: { recent: false } });
+		}
+		expect(await stored(ana)).toBeNull();
+	});
+
+	it('are refused in words, and what was typed comes back', async () => {
+		await save(ana, { folders: 'holidays' });
+		const many = Array.from({ length: 21 }, (_, i) => `f${i}`).join('\n');
+		for (const [folders, message] of [
+			['../x', t2.errors.path],
+			['templates', t2.errors.reserved],
+			[many, t2.errors.many],
+			['x'.repeat(201), t2.errors.long]
+		]) {
+			expect(await save(ana, { folders })).toMatchObject({
+				status: 400,
+				data: { message, about: 'folders', typed: folders }
+			});
+		}
+		expect(await save(ana, {})).toMatchObject({ status: 400 });
+		expect(await stored(ana)).toBe('["holidays"]');
 	});
 });
 

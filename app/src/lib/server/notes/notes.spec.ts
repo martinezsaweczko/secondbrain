@@ -192,6 +192,78 @@ describe('a worker that lost its lease', () => {
 	});
 });
 
+describe('changes to notes that are there', () => {
+	const edit = {
+		...draft('trip.md'),
+		folder: 'holidays',
+		action: 'edit' as const,
+		before: { content: '# Trip\n\nold', sha256: 'b'.repeat(64) }
+	};
+	async function planned() {
+		const id = await text();
+		await repo.createNotes(t.db, ana, id, null);
+		const mine = (await queue.claim(t.db, OWNER))!;
+		expect(await queue.plan(t.db, mine, [draft('one.md'), edit], [])).toBe(true);
+		return { id, mine, rows: await queue.notesOf(t.db, id) };
+	}
+
+	it('are planned with what was there before', async () => {
+		const { rows } = await planned();
+		expect(rows).toMatchObject([
+			{ action: 'create', beforeContent: null, beforeSha256: null },
+			{ action: 'edit', beforeContent: edit.before.content, beforeSha256: edit.before.sha256 }
+		]);
+	});
+
+	it('are shown as what they are, a skipped one too', async () => {
+		const { id, mine, rows } = await planned();
+		await queue.setNote(t.db, mine, rows[0].id, { status: 'published' });
+		expect(await queue.setNote(t.db, mine, rows[1].id, { status: 'skipped' })).toBe(true);
+		await queue.complete(t.db, mine);
+		expect(notesView(await repo.getNotes(t.db, ana, id), true, null).notes).toMatchObject([
+			{ action: 'create', status: 'published' },
+			{ action: 'edit', status: 'skipped', content: edit.content }
+		]);
+		// only what is in the vault counts
+		expect(await recs.list(t.db, ana, true)).toMatchObject([{ noteCount: 1 }]);
+	});
+
+	it('leave a skipped one out of Undo', async () => {
+		const { id, mine, rows } = await planned();
+		await queue.setNote(t.db, mine, rows[0].id, { status: 'published' });
+		await queue.setNote(t.db, mine, rows[1].id, { status: 'skipped' });
+		const ids = rows.map((row) => row.id);
+		expect(await queue.unfinished(t.db, ids)).toEqual(new Set());
+		await queue.complete(t.db, mine);
+		await repo.undoNotes(t.db, ana, id);
+		const undo = (await queue.claim(t.db, OWNER))!;
+		expect(await queue.unfinished(t.db, ids)).toEqual(new Set([rows[0].id]));
+		await queue.setNote(t.db, undo, rows[0].id, { status: 'removed' });
+		await queue.completeUndo(t.db, undo);
+		expect((await job(id)).state).toBe('undone');
+	});
+});
+
+describe('the folders that may be changed', () => {
+	it('are stored for one person, and none when the list is empty', async () => {
+		expect(await queue.editableFolders(t.db, OWNER)).toEqual([]);
+		await repo.setEditableFolders(t.db, ana, ['Holidays', 'projects/café']);
+		expect(await queue.editableFolders(t.db, OWNER)).toEqual(['Holidays', 'projects/café']);
+		expect(await queue.editableFolders(t.db, 'bea@example.com')).toEqual([]);
+		expect(await queue.editableFolders(t.db, 'nobody@example.com')).toEqual([]);
+		await repo.setEditableFolders(t.db, ana, []);
+		const [row] = await t.db.select().from(users).where(eq(users.id, ana));
+		expect(row.editableFolders).toBeNull();
+	});
+
+	it('are none when what is stored is not a list of names', async () => {
+		for (const stored of ['', 'holidays', '{"a":1}', '[1]', 'null']) {
+			await t.db.update(users).set({ editableFolders: stored }).where(eq(users.id, ana));
+			expect(await queue.editableFolders(t.db, OWNER)).toEqual([]);
+		}
+	});
+});
+
 describe('the list', () => {
 	it('offers old texts to the owner, and no one else', async () => {
 		const old = await text(ana, 'approved', new Date('2026-12-01'));
