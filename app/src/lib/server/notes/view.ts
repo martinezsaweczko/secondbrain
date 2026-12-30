@@ -28,6 +28,7 @@ export function notesView(found: Notes | null, owner: boolean, vaultName: string
 		notes: notes.map((note) => ({
 			id: note.id,
 			status: note.status,
+			action: note.action,
 			file: note.file,
 			folder: note.folder,
 			/** Text in the note of a day, which may hold more than this. */

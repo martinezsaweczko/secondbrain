@@ -139,10 +139,11 @@ export const strings = {
 		savedToday: 'Saved today',
 		kept: 'Text kept',
 		textsOnly: 'Texts without notes',
-		notes: (n: number) => (n === 1 ? '1 note' : `${n} notes`),
+		/** 0: every change Claude meant to make was left out. */
+		notes: (n: number) => (n === 0 ? 'Nothing changed' : n === 1 ? '1 note' : `${n} notes`),
 		notesQueued: 'Waiting to be written',
 		writing: 'Writing notes…',
-		undoing: 'Removing notes…',
+		undoing: 'Undoing…',
 		notesFailed: 'Couldn’t write the notes',
 		becameNotes: 'Your notes are ready.',
 		recording: (time: string) => `Recording, ${time}`,
@@ -381,11 +382,32 @@ export const strings = {
 		unanswered:
 			'The part that works on your vault isn’t answering. Nothing is lost: it goes on when it’s back.',
 		undoTitle: 'Removing the notes',
-		undoNow: 'Checking that they haven’t changed, then removing them…'
+		undoNow: 'Checking that they haven’t changed, then removing them…',
+		/** When some of them are changes to notes that were there. */
+		undoEditsTitle: 'Undoing',
+		undoEditsNow: 'Checking that nothing has changed since, then undoing…'
 	},
 
 	notes: {
-		title: (n: number) => (n === 1 ? '1 note created' : `${n} notes created`),
+		title: (created: number, changed = 0) => {
+			const notes = (n: number) => (n === 1 ? '1 note' : `${n} notes`);
+			if (!changed) return `${notes(created)} created`;
+			if (!created) return `${notes(changed)} changed`;
+			return `${notes(created)} created, ${changed} changed`;
+		},
+		/** Every change was left out. */
+		leftTitle: 'Nothing was changed',
+		changedLabel: 'Changed',
+		skipped: 'This note changed while Claude was working, so it was left as it was.',
+		skippedWhole: 'Claude’s version',
+		editKept: 'You changed this note again afterwards, so it was kept as it is.',
+		editRemoved: 'Put back as it was.',
+		editMissing:
+			'It’s no longer where it was. If you moved or renamed it, it’s still in your vault.',
+		editUndoFailed: 'Couldn’t undo. The changes are still in your vault: try again.',
+		undoneEditsTitle: (n: number) =>
+			n === 1 ? 'Note put back' : n === 2 ? 'Both notes put back' : `All ${n} notes put back`,
+		undoneMixTitle: 'Undone',
 		dailyTitle: 'Saved in your daily note',
 		keptTitle: (n: number) => (n === 1 ? '1 note kept' : `${n} notes kept`),
 		whole: 'Whole note',
@@ -420,6 +442,8 @@ export const strings = {
 		nothing: 'Nothing was added to your vault. Your text is kept.',
 		partly:
 			'Some notes may already be in your vault. Your text is kept, and trying again won’t create them twice.',
+		partlyEdits:
+			'Some changes may already be in your vault. Your text is kept, and trying again won’t make them twice.',
 		reasons: {
 			claude: 'Claude couldn’t be reached, or answered with an error.',
 			setup:
@@ -494,11 +518,18 @@ export const strings = {
 		said: 'What you said',
 		audio: 'The audio was deleted when you approved this text.',
 		created: 'Notes created',
+		/** When some were there before and were changed. */
+		createdOrChanged: 'Notes',
 		notesUndone: 'Its notes were undone.',
 		noNotes: 'No notes were made from it.',
 		noteChanged: 'You changed it after it was created.',
 		noteGone: 'No longer where it was created.',
 		noteRemoved: 'Removed.',
+		noteEdited: 'Changed.',
+		noteEditedAgain: 'You changed it again, so it was kept.',
+		notePutBack: 'Put back as it was.',
+		noteEditGone: 'No longer where it was.',
+		noteSkipped: 'It changed while Claude was working, so it was left as it was.',
 		open: 'Open',
 		manage: 'See what was written, or undo it',
 		delete: 'Delete…',
@@ -543,6 +574,23 @@ export const strings = {
 			'Fast is several times quicker and made no more mistakes than Whisper in a small test. Your voice may differ, so try both. Either can miss words when you change language in the middle of a recording.',
 		model: 'Speech model',
 		modelNow: (model: SpeechModel) => `New recordings now use ${strings.speech.names[model]}`,
+		folders: {
+			title: 'Folders Claude may change',
+			help: 'In these folders Claude can change notes that are already there, and create folders it needs. Undo puts a changed note back as it was, unless you changed it again. Everywhere else it only creates new notes, and adds to your daily note.',
+			label: 'One folder per line',
+			example: 'For example: holidays or projects/kitchen.',
+			none: 'No folders yet.',
+			save: 'Save',
+			saved: 'Folders saved',
+			again: 'To change this list, sign in with Google again. It then stays open for 10 minutes.',
+			errors: {
+				again: 'Your sign-in is more than 10 minutes old. Sign in with Google again.',
+				path: 'Write each folder as it is inside your vault, like projects/kitchen: no slash at the start, no backslashes, and no names that start with a dot.',
+				reserved: 'The templates, daily-notes and lost+found folders can’t be on the list.',
+				many: 'You can list up to 20 folders.',
+				long: 'A folder can be up to 200 characters long.'
+			}
+		},
 		historyHelp:
 			'Your questions and answers, the text of your recordings, and the list of them. Texts that never became notes are kept until you delete them. Notes in Obsidian are never touched.',
 		keep: 'Keep history for',

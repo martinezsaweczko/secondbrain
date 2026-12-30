@@ -2,12 +2,16 @@
  * Decides every tool call of a run, in code. Claude works in a private copy of the vault that
  * already lacks what it may not see (vault.ts); this keeps it inside that copy, and lets it do two
  * things: read, and, only in a run that writes notes, create new ones in the folders that exist.
+ * In the folders that the vault's owner opened for it, it may also write a new text for a note
+ * that it has read, and a note in a folder that is not there yet.
  * Whatever is not listed is refused,
  * parameters included, so a tool or an option added by an update stays out until someone looks.
  */
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
-import { addition, DAILY, dailyFolder, dayOf, takesNotes } from './vault.ts';
+import { mayEdit } from '../../app/src/lib/server/notes/folders.ts';
+import { fold } from './settings.ts';
+import { addition, DAILY, dailyFolder, dayOf, sha256, takesNotes } from './vault.ts';
 
 export const MAX_NOTES = 10;
 export const MAX_NOTE_BYTES = 64 * 1024;
@@ -42,8 +46,13 @@ const PARAMETERS: Record<string, string[]> = {
 };
 
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
+/** A folder that may be made: named like a note. */
+const FOLDER = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** How long the name of a note that exists may be, to be changed. */
+const MAX_OLD_NAME = 120;
 /** Names Windows cannot store; the vault may sync to one. */
 const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)\.md$/;
+const DEVICE_FOLDER = /^(?:con|prn|aux|nul|com\d|lpt\d)$/;
 
 /** Code blocks of these languages are shown as text by Obsidian and its common plugins. */
 const INERT = /^[ \t]*(?:text|txt|plaintext|json|yaml|csv)?[ \t]*$/;
@@ -119,6 +128,8 @@ export interface GateOptions {
 	/** Every other tool is refused, also one this file knows. */
 	tools: string[];
 	secret: string;
+	/** Folders in which notes that exist may be changed, and folders made. As the owner wrote them. */
+	editable?: string[];
 }
 
 export function createGate(options: GateOptions) {
@@ -128,6 +139,11 @@ export function createGate(options: GateOptions) {
 	const written = new Set<string>();
 	/** The notes Claude has read, relative to the copy. */
 	const opened = new Set<string>();
+	/** Those of them that it read from the first line to the last. */
+	const whole = new Set<string>();
+	/** Of the notes in `written` that were there before: what they held. */
+	const before = new Map<string, { content: string; sha256: string }>();
+	const editable = options.editable ?? [];
 	const refused: string[] = [];
 
 	/** Is this an existing place Claude may read? Links are resolved before looking. */
@@ -184,6 +200,63 @@ export function createGate(options: GateOptions) {
 			: null;
 	}
 
+	/**
+	 * The folder of a new note. It has to be there, except below a folder that is open for changes:
+	 * what is missing there is made, in the copy by the tool and in the vault by vault.ts.
+	 */
+	function folderProblem(relative: string, open: boolean): string | null {
+		let at = copy;
+		let made = false;
+		for (const part of relative.split('/')) {
+			at = path.join(at, part);
+			const info = made ? undefined : lstatSync(at, { throwIfNoEntry: false });
+			if (info) {
+				if (!info.isDirectory() || realpathSync(at) !== at) return NO_FOLDER;
+				continue;
+			}
+			if (!open) return NO_FOLDER;
+			if (!FOLDER.test(part) || DEVICE_FOLDER.test(part) || part.length > 60) {
+				return 'A new folder is named in lowercase words with hyphens.';
+			}
+			// `Trips` and `trips` are one folder on a phone
+			const twin = made
+				? undefined
+				: readdirSync(path.dirname(at)).find((name) => fold(name) === fold(part));
+			if (twin) return `There is a folder ${twin} there already. Use it.`;
+			made = true;
+		}
+		return null;
+	}
+
+	/** A new text for a note that exists, in a folder that is open for changes. */
+	function changeProblem(target: string, note: string, file: string, content: unknown) {
+		const info = lstatSync(target);
+		if (!info.isFile() || info.nlink !== 1 || realpathSync(target) !== target) {
+			return 'That is not a note.';
+		}
+		// a name that Obsidian Sync would write otherwise could not be told from another note
+		if (!/\.md$/.test(file) || file.length > MAX_OLD_NAME || !takesNotes(note)) {
+			return 'That note cannot be changed.';
+		}
+		// changed already in this run: what counts as before is what it held at first
+		const again = before.has(note);
+		// a longer one could not be written whole, and what Claude did not see would be lost
+		if (!again && info.size > MAX_NOTE_BYTES) return 'That note is too long to be changed.';
+		if (!again && !whole.has(note)) {
+			return 'Read the whole note before you change it, without offset or limit, and keep all of it that stays.';
+		}
+		if (!again && written.size >= MAX_NOTES)
+			return `At most ${MAX_NOTES} notes from one recording.`;
+		const problem = noteProblem(content, options.secret);
+		if (problem) return problem;
+		if (!again) {
+			const old = readFileSync(target, 'utf8');
+			before.set(note, { content: old, sha256: sha256(old) });
+		}
+		written.add(note);
+		return null;
+	}
+
 	function decide(tool: string, input: unknown): string | null {
 		if (!options.tools.includes(tool)) return 'This tool is not available.';
 		if (tool === REPORT) return null;
@@ -221,16 +294,24 @@ export function createGate(options: GateOptions) {
 				}
 				const wrong = daily && dailyProblem(relative, file, given.content);
 				if (wrong) return wrong;
-				const info = lstatSync(folder, { throwIfNoEntry: false });
-				if (!daily && (!info?.isDirectory() || realpathSync(folder) !== folder)) return NO_FOLDER;
+				const open = !daily && mayEdit(editable, relative);
+				const missing = daily ? null : folderProblem(relative, open);
+				if (missing) return missing;
+				const note = `${relative}/${file}`;
+				const old = lstatSync(target, { throwIfNoEntry: false });
+				if (old && open && (before.has(note) || !written.has(note))) {
+					return changeProblem(target, note, file, given.content);
+				}
 				if (!daily && !allowedName(file)) {
 					return 'File names are lowercase words with hyphens, then .md.';
 				}
-				const note = `${relative}/${file}`;
-				if (written.has(note) || lstatSync(target, { throwIfNoEntry: false })) {
+				// a note of this run can be written again, as long as it is in a folder open for changes
+				if (written.has(note) ? !open : old) {
 					return 'That file exists, and existing notes cannot be changed. Choose another name.';
 				}
-				if (written.size >= MAX_NOTES) return `At most ${MAX_NOTES} notes from one recording.`;
+				if (!written.has(note) && written.size >= MAX_NOTES) {
+					return `At most ${MAX_NOTES} notes from one recording.`;
+				}
 				const problem = noteProblem(given.content, options.secret);
 				if (problem) return problem;
 				written.add(note);
@@ -244,12 +325,17 @@ export function createGate(options: GateOptions) {
 	return {
 		written,
 		opened,
+		/** What the notes that were changed held before. The others in `written` are new. */
+		before,
 		/** After a tool did its work: a call that was allowed can still fail. */
 		done(tool: string, input: unknown): void {
 			const file = (input as { file_path?: unknown } | null)?.file_path;
 			if (tool !== 'Read' || !readable(file)) return;
 			const relative = within(copy, realpathSync(path.resolve(copy, String(file))));
-			if (relative) opened.add(relative);
+			if (!relative) return;
+			opened.add(relative);
+			const { offset, limit } = input as { offset?: unknown; limit?: unknown };
+			if (offset === undefined && limit === undefined) whole.add(relative);
 		},
 		/** Names of the tools refused, for the log. Never what they were asked. */
 		refused,

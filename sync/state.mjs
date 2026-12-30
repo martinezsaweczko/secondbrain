@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { isDaily } from './rules.mjs';
+import { isDaily, mayBeChanged } from './rules.mjs';
 
 export const VAULT = process.env.VAULT_DIR || '/vault';
 export const STATE = process.env.STATE_DIR || '/state';
@@ -66,26 +66,33 @@ export function undoneHere() {
 	const grew = grewHere();
 	return (file, hash) =>
 		undone.has(`${hash} ${file}`) ||
-		// what was added to it was taken out first, and Obsidian Sync may not know that yet
-		(isDaily(file) &&
-			[...undone].some((line) => line.slice(65) === file && grew(file, line.slice(0, 64), hash)));
+		// what was added to it, or changed in it, was taken out first, and Obsidian Sync may not know
+		// that yet. Which notes and which steps count is for `grew` to say
+		[...undone].some((line) => line.slice(65) === file && grew(file, line.slice(0, 64), hash));
 }
 
+/** What the worker does to a daily note, and to a note in a folder that is open for changes. */
+const DAILY_STEPS = new Set(['add', 'cut', 'new']);
+const NOTE_STEPS = new Set(['edit', 'unedit']);
+
 /**
- * Did the worker make `now` out of `before`, in one or more steps, by adding text to this daily note
- * or by Undo of that? It writes each step down before it takes it. An older copy of the note does not
- * pass, because no step leads from the newer text to it.
+ * Did the worker make `now` out of `before`, in one or more steps? For a daily note: by adding text
+ * or by Undo of that. For another note: by writing a new text of it, in a folder that the vault's
+ * owner opened for changes, or by Undo of that. The worker writes each step down before it takes
+ * it, with its kind, and a step of the wrong kind for the note does not count. An older copy of the
+ * note does not pass, because no step leads from the newer text to it.
  */
 export function grewHere() {
 	const steps = new Map();
 	for (const line of lines('added')) {
-		const [, after, before, file] = /^([0-9a-f]{64}) ([0-9a-f]{64}) \S+ (.+)$/.exec(line) ?? [];
-		if (!file) continue;
+		const [, after, before, kind, file] =
+			/^([0-9a-f]{64}) ([0-9a-f]{64}) ([a-z]+):\S* (.+)$/.exec(line) ?? [];
+		if (!file || !mayBeChanged(file)) continue;
+		if (!(isDaily(file) ? DAILY_STEPS : NOTE_STEPS).has(kind)) continue;
 		const from = `${after} ${file}`;
 		steps.set(from, [...(steps.get(from) ?? []), before]);
 	}
 	return (file, now, before) => {
-		if (!isDaily(file)) return false;
 		const seen = new Set();
 		const next = [now];
 		while (next.length) {

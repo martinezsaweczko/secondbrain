@@ -1,11 +1,16 @@
 import { groupByStatus, listUsers } from '#lib/server/admin/users.ts';
+import { signedInRecently } from '#lib/server/auth/session.ts';
 import { config } from '#lib/server/config.ts';
 import { db } from '#lib/server/db/app.ts';
 import { cutoff, isPeriod } from '#lib/history.ts';
 import { count, keepFor, list, removeAll } from '#lib/server/history/repo.ts';
 import { users } from '#lib/server/db/schema.ts';
 import { periodOf, speechModelOf } from '#lib/server/history/view.ts';
-import { requireUser } from '#lib/server/recordings/guard.ts';
+import { FolderError, parseEditable } from '#lib/server/notes/folders.ts';
+import { editableFolders } from '#lib/server/notes/queue.ts';
+import { setEditableFolders } from '#lib/server/notes/repo.ts';
+import { ownsVault } from '#lib/server/notes/view.ts';
+import { requireUser, requireVault } from '#lib/server/recordings/guard.ts';
 import { isModel } from '#lib/speech.ts';
 import { strings } from '#lib/strings.ts';
 import { fail, redirect } from '@sveltejs/kit';
@@ -61,8 +66,16 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 	const done = url.searchParams.get('done');
 	const deleted = Number(url.searchParams.get('n'));
 	const t = strings.settings;
+	/** For the owner of the vault only; null for everyone else. */
+	const vault = ownsVault(user)
+		? {
+				folders: await editableFolders(db(), user.email),
+				recent: signedInRecently(locals.signedInAt)
+			}
+		: null;
 	return {
 		email: user.email,
+		vault,
 		/** How many people wait for a decision; null for everyone but the admin. */
 		waiting: admin ? groupByStatus(await listUsers(db())).pending.length : null,
 		obsidian: admin && config().sync !== null,
@@ -80,7 +93,9 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 						: t.keptNow(months)
 					: done === 'model'
 						? t.modelNow(model)
-						: null
+						: done === 'folders' && vault
+							? t.folders.saved
+							: null
 	};
 };
 
@@ -94,6 +109,29 @@ export const actions: Actions = {
 		}
 		await db().update(users).set({ speechModel: model }).where(eq(users.id, user.id));
 		redirect(303, `/settings?done=model${origin(url)}#model`);
+	},
+	/** Where Claude may change notes that are there. An open session is not enough to widen it. */
+	folders: async ({ request, locals, url }) => {
+		const user = requireVault(locals);
+		const t = strings.settings.folders;
+		const about = 'folders' as const;
+		const value = (await request.formData()).get('folders');
+		if (typeof value !== 'string') {
+			return fail(400, { message: strings.settings.invalid, about });
+		}
+		// what was typed stays on the screen, to be corrected
+		if (!signedInRecently(locals.signedInAt)) {
+			return fail(403, { message: t.errors.again, about, typed: value });
+		}
+		let folders: string[];
+		try {
+			folders = parseEditable(value);
+		} catch (err) {
+			if (!(err instanceof FolderError)) throw err;
+			return fail(400, { message: t.errors[err.code], about, typed: value });
+		}
+		await setEditableFolders(db(), user.id, folders);
+		redirect(303, `/settings?done=folders${origin(url)}#folders`);
 	},
 	/** Sets the period. When entries would go, only after a confirmation that said how many. */
 	keep: async ({ request, locals, url }) => {

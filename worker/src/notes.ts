@@ -10,6 +10,8 @@ import { drafts, sha256 } from './vault.ts';
 export interface Request extends Place {
 	transcript: string;
 	recordedAt: Date;
+	/** Folders in which notes that exist may be changed, as the vault's owner wrote them. */
+	editable?: string[];
 }
 
 export interface Result {
@@ -18,10 +20,18 @@ export interface Result {
 	refused: string[];
 }
 
-function systemPrompt(conventions: string): string {
+/** What more is possible in the folders that the owner opened. Their names are the owner's words. */
+const more = (editable: string[]) =>
+	editable.length
+		? `
+
+In these folders, and the folders in them, you can do more: ${editable.map((folder) => `${folder}/`).join(', ')}. There you can change a note that exists: read it, then write it whole to the same path with the Write tool, with everything in it that stays. And you can write a note in a folder that is not there yet: the folder is made.`
+		: '';
+
+function systemPrompt(conventions: string, editable: string[] = []): string {
 	return `You turn the transcript of a voice recording into notes in a person's Obsidian vault. You work alone: nobody can answer questions.
 
-Your working folder is a read-only copy of the vault. You can read and search it, and create new Markdown files with the Write tool, in any folder that exists except templates/. In daily-notes/ you can create the note of a day in the folder of its month (daily-notes/YYYY/YYYY-MM/YYYY-MM-DD.md), or, if that day has one, write text to be added at its end. Nothing else is possible: other existing notes cannot be changed, no note can be moved or deleted, and there is no shell and no internet access. When a tool call is refused, read the reason and adapt; do not look for a way around it.
+Your working folder is a read-only copy of the vault. You can read and search it, and create new Markdown files with the Write tool, in any folder that exists except templates/. In daily-notes/ you can create the note of a day in the folder of its month (daily-notes/YYYY/YYYY-MM/YYYY-MM-DD.md), or, if that day has one, write text to be added at its end.${more(editable)} Nothing else is possible: other existing notes cannot be changed, no note can be moved or deleted, and there is no shell and no internet access. When a tool call is refused, read the reason and adapt; do not look for a way around it.
 
 Start by loading the skill secondbrain:voice-to-notes and follow it. Load secondbrain:obsidian-markdown only if you need syntax you are unsure of.
 
@@ -65,7 +75,8 @@ export async function write(settings: Settings, request: Request, run: Run): Pro
 			limits: settings,
 			tools: [...TOOLS, REPORT],
 			skills: ['voice-to-notes', 'obsidian-markdown'],
-			system: systemPrompt,
+			system: (conventions) => systemPrompt(conventions, request.editable),
+			editable: request.editable,
 			about: `Recorded: ${when(request.recordedAt, request.timezone)}.`,
 			name: 'transcript',
 			text: request.transcript,
@@ -76,14 +87,24 @@ export async function write(settings: Settings, request: Request, run: Run): Pro
 	);
 
 	const found: Draft[] = [];
-	for (const { folder, file, content } of await drafts(
+	for (const { path: place, folder, file, content } of await drafts(
 		path.join(request.dir, 'vault'),
 		gate.written
 	)) {
 		// what is on disk is what gets published, so that is what is checked
 		if (noteProblem(content, settings.apiKey)) throw new ClaudeError('refused');
 		const { title } = parseNote(content, file);
-		found.push({ folder, file, content, title, sha256: sha256(content) });
+		const before = gate.before.get(place);
+		// written again as it was: nothing to do, and nothing to undo
+		if (before?.sha256 === sha256(content)) continue;
+		found.push({
+			folder,
+			file,
+			content,
+			title,
+			sha256: sha256(content),
+			...(before && { action: 'edit' as const, before })
+		});
 	}
 	if (!found.length) throw new ClaudeError('empty', true);
 	const report = (result.subtype === 'success' ? result.structured_output : null) as {

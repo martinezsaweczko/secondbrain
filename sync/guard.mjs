@@ -3,15 +3,15 @@
  *
  *   node guard.mjs check [--before-download]   does the vault still match what was synced?
  *   node guard.mjs backup                      copy the vault, at most once a day
- *   node guard.mjs keep                        put aside daily notes whose new text was not sent yet
+ *   node guard.mjs keep                        put aside notes whose new text was not sent yet
  *   node guard.mjs restore                     bring back those that the download replaced
  *   node guard.mjs wait                        until no other copy of the program holds the vault
  *
  * Obsidian Headless treats a file that it knows and does not find as deleted by the user, and
  * deletes it on every device. The same goes for older contents: they replace the newer ones. So the
  * vault has to be exactly what the last sync left there, except for what the worker does: its new
- * notes, a few of them that Undo removed, and text added to daily notes. Outside inbox/ they are told
- * by their contents.
+ * notes, a few of them that Undo removed, text added to daily notes, and new texts of notes in the
+ * folders that the owner opened for changes. Outside inbox/ they are told by their contents.
  */
 import {
 	cpSync,
@@ -27,7 +27,15 @@ import {
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createdHere, findState, grewHere, Refusal, sha256, STATE, undoneHere, VAULT } from './state.mjs';
-import { backupsToKeep, dailyPath, INBOX, isDaily, maxDeletes, mayChange } from './rules.mjs';
+import {
+	backupsToKeep,
+	dailyPath,
+	INBOX,
+	isDaily,
+	maxDeletes,
+	mayBeChanged,
+	mayChange
+} from './rules.mjs';
 
 /** The program's own settings and list of files, for this vault. */
 function readState() {
@@ -182,7 +190,8 @@ const UNSENT = path.join(STATE, 'unsent');
 
 /**
  * The download before a two-way sync replaces a note that has a newer version elsewhere, whatever is
- * in it here. For a daily note that is common: the user writes in it too.
+ * in it here. For a daily note that is common: the user writes in it too. The same goes for a note
+ * that the worker changed. They are kept under their path in the vault.
  */
 function keep() {
 	// left by a start that was cut off
@@ -192,13 +201,15 @@ function keep() {
 	const created = createdHere();
 	const grew = grewHere();
 	for (const [file, { real, folder }] of readVault()) {
-		if (folder || !isDaily(file)) continue;
+		if (folder || !mayBeChanged(file)) continue;
 		const from = path.join(VAULT, real);
 		const hash = sha256(from);
 		const there = hashes.get(file);
-		if (there === undefined ? !created.has(hash) : !grew(file, hash, there)) continue;
-		mkdirSync(UNSENT, { recursive: true, mode: 0o700 });
-		const to = path.join(UNSENT, path.basename(file));
+		// a new note of a day can meet one that the user made elsewhere on that day
+		const unsent = there === undefined ? isDaily(file) && created.has(hash) : grew(file, hash, there);
+		if (!unsent) continue;
+		const to = path.join(UNSENT, file);
+		mkdirSync(path.dirname(to), { recursive: true, mode: 0o700 });
 		cpSync(from, `${to}.new`);
 		renameSync(`${to}.new`, to);
 	}
@@ -208,10 +219,13 @@ function keep() {
 function restore() {
 	const wasUndone = undoneHere();
 	const grew = grewHere();
-	for (const name of existsSync(UNSENT) ? readdirSync(UNSENT) : []) {
+	const names = existsSync(UNSENT) ? readdirSync(UNSENT, { recursive: true }) : [];
+	for (const name of names) {
 		const kept = path.join(UNSENT, name);
-		const file = dailyPath(name);
-		if (isDaily(file)) {
+		if (statSync(kept).isDirectory()) continue;
+		// before v0.10.0 only notes of a day were kept, under their name alone
+		const file = name.includes('/') ? name : dailyPath(name);
+		if (!name.endsWith('.new') && mayBeChanged(file)) {
 			const mine = sha256(kept);
 			const here = path.join(VAULT, file);
 			const now = existsSync(here) ? sha256(here) : null;
@@ -226,6 +240,10 @@ function restore() {
 			}
 		}
 		rmSync(kept, { force: true });
+	}
+	// the folders they were in
+	for (const name of existsSync(UNSENT) ? readdirSync(UNSENT) : []) {
+		rmSync(path.join(UNSENT, name), { recursive: true, force: true });
 	}
 }
 

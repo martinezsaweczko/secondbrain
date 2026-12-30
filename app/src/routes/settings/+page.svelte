@@ -29,28 +29,30 @@
 		return `${resolve('/settings')}${query && `?${query}`}`;
 	};
 
-	type About = 'model' | 'keep';
+	type About = 'model' | 'keep' | 'folders';
 	let failure = $state<{ message: string; about: About } | null>(null);
 	const problem = $derived(failure ?? form);
 	let sending = $state(false);
 
 	/** The choice on screen is the one that holds: refused or not sent, it goes back. */
 	const send: SubmitFunction = ({ action, formElement }) => {
-		const about = action.search.startsWith('?/model') ? 'model' : 'keep';
+		const about = (['model', 'folders'] as const).find((a) => action.search.startsWith(`?/${a}`));
+		const section: About = about ?? 'keep';
 		sending = true;
 		failure = null;
 		return async ({ result }) => {
 			sending = false;
 			if (result.type === 'redirect') {
 				// a confirmation takes the focus itself
-				if (result.location.includes('done=')) focusNext.selector = `#${about}`;
+				if (result.location.includes('done=')) focusNext.selector = `#${section}`;
 				// Back leaves the settings, not one step of a confirmation
 				// eslint-disable-next-line svelte/no-navigation-without-resolve -- the server's address
 				return goto(result.location, { replaceState: true, invalidateAll: true });
 			}
 			const message = String((result.type === 'failure' && result.data?.message) || t.offline);
-			failure = { message, about };
-			formElement.reset();
+			failure = { message, about: section };
+			// a list that was typed stays, to be corrected or sent again
+			if (section !== 'folders') formElement.reset();
 			if (data.confirm) await leave();
 		};
 	};
@@ -144,6 +146,57 @@
 			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		</div>
 	</section>
+
+	{#if data.vault}
+		{@const f = t.folders}
+		<section class="set">
+			<div>
+				<h2 class="t2" id="folders" tabindex="-1">{f.title}</h2>
+				<p class="small soft help">{f.help}</p>
+			</div>
+			<div class="body">
+				{@render trouble('folders')}
+				{#if data.vault.recent}
+					<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- resolved above -->
+					<form method="POST" action={here('/folders')} class="fields" use:enhance={send}>
+						<label>
+							<span>{f.label}</span>
+							{#key data}
+								<textarea
+									name="folders"
+									rows="5"
+									autocomplete="off"
+									autocapitalize="none"
+									spellcheck="false"
+									aria-describedby="folders-example"
+									value={form?.about === 'folders' && 'typed' in form
+										? String(form.typed)
+										: data.vault.folders.join('\n')}></textarea>
+							{/key}
+							<small class="small soft" id="folders-example">{f.example}</small>
+						</label>
+						<button type="submit" class="btn sm justify-self-start" disabled={sending}>
+							{f.save}
+						</button>
+					</form>
+				{:else}
+					{#if data.vault.folders.length}
+						<ul class="mb-3 wrap-anywhere">
+							{#each data.vault.folders as folder (folder)}<li>{folder}</li>{/each}
+						</ul>
+					{:else}
+						<p class="mb-3">{f.none}</p>
+					{/if}
+					<p class="mb-3">{f.again}</p>
+					<a
+						class="btn sm"
+						href="{resolve('/auth/google')}?next={encodeURIComponent('/settings')}"
+						data-sveltekit-reload>{strings.obsidian.signInAgain}</a
+					>
+				{/if}
+			</div>
+		</section>
+	{/if}
 
 	{#if data.waiting !== null}
 		<section class="set">

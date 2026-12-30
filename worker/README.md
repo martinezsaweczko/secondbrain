@@ -7,12 +7,12 @@ Does two things, in two loops that do not wait for each other. It takes approved
 `src/claude.ts` runs Claude for both, so these limits exist once.
 
 1. The transcript or question cannot make Claude Code read a file or run a command by mentioning it (`@file`, `/command`): see `prompt` in `src/claude.ts`. The text arrives letter for letter.
-2. Each run gets a private copy of the vault. Hidden folders, blocked folders, links and files that are not Markdown are not in it, so they cannot be read, searched or listed. For a question the whole copy is read-only; for notes, new files can be added.
-3. `src/gate.ts` decides every tool call: read and search inside the copy, and, for notes only, create new ones in the folders that exist, or text to add to a daily note. Anything it does not know is refused.
+2. Each run gets a private copy of the vault. Hidden folders, blocked folders, links and files that are not Markdown are not in it, so they cannot be read, searched or listed. For a question the whole copy is read-only; for notes, new files can be added, and the notes in the folders that the owner opened for changes (Settings) can be written.
+3. `src/gate.ts` decides every tool call: read and search inside the copy, and, for notes only, create new ones in the folders that exist, or text to add to a daily note. In the folders open for changes it also lets through a new text for a note that Claude has read, and a note in a folder that is missing. Anything it does not know is refused.
 4. Nothing is loaded from the vault: no settings, hooks, MCP servers or skills. The text of its root `CLAUDE.md` is passed on as conventions.
-5. `src/vault.ts` checks the new notes, stores them in MySQL and then publishes them. It never replaces a file, except a daily note by the same note with text added at its end. After a crash it continues with the stored notes and does not ask Claude again.
+5. `src/vault.ts` checks the new notes, stores them in MySQL and then publishes them. It never replaces a file, except a daily note by the same note with text added at its end, and a note in a folder open for changes by its new text, if it still is what Claude read. After a crash it continues with the stored notes and does not ask Claude again.
 
-Undo removes a note only if it is still exactly what was created, and text added to a daily note only if it is still there unchanged. A name, except of a daily note, is never used twice, also after Undo: Obsidian Sync may still know the old note.
+Undo removes a note only if it is still exactly what was created, and text added to a daily note only if it is still there unchanged. A changed note gets its old text back only if it still is what was written. A name, except of a daily note, is never used twice, also after Undo: Obsidian Sync may still know the old note.
 
 All runs of the last 24 hours together may not pass `NOTES_MAX_DAILY_RUNS` (40) or `NOTES_MAX_DAILY_COST_USD` (5). A run is recorded before it starts, and one that was cut off counts as the most it may cost. At the limit, texts wait.
 

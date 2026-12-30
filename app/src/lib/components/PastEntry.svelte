@@ -65,6 +65,13 @@
 			!entry.undone &&
 			entry.notes.some((n) => n.status === 'published' || n.status === 'changed')
 	);
+	const editing = $derived(
+		entry.kind === 'recording' && entry.notes.some((n) => n.action === 'edit')
+	);
+	/** A change that was left out: its text is on the recording's own page. */
+	const leftOut = $derived(
+		entry.kind === 'recording' && entry.notes.some((n) => n.status === 'skipped')
+	);
 	const confirmation = $derived(
 		entry.kind === 'question'
 			? t.confirm.question
@@ -164,7 +171,9 @@
 		{#if entry.undone}
 			<p class="mt-4">{t.notesUndone}</p>
 		{:else if entry.notes.length}
-			<svelte:element this={sub} class="t2 mt-[22px]">{t.created}</svelte:element>
+			<svelte:element this={sub} class="t2 mt-[22px]"
+				>{editing ? t.createdOrChanged : t.created}</svelte:element
+			>
 			<ul class="plain">
 				{#each entry.notes as note, i (i)}
 					{@const gone = note.status === 'removed' || note.status === 'missing'}
@@ -172,14 +181,22 @@
 						<Icon name="folder" size={22} />
 						<span>
 							<strong>{note.title}</strong>
-							{#if note.status === 'changed' || gone}
+							{#if note.status === 'skipped'}
+								<span class="soft small block">{t.noteSkipped}</span>
+							{:else if note.status === 'changed'}
 								<span class="soft small block">
-									{note.status === 'changed'
-										? t.noteChanged
-										: note.status === 'removed'
-											? t.noteRemoved
-											: t.noteGone}
+									{note.action === 'edit' ? t.noteEditedAgain : t.noteChanged}
 								</span>
+							{:else if note.status === 'removed'}
+								<span class="soft small block">
+									{note.action === 'edit' ? t.notePutBack : t.noteRemoved}
+								</span>
+							{:else if note.status === 'missing'}
+								<span class="soft small block">
+									{note.action === 'edit' ? t.noteEditGone : t.noteGone}
+								</span>
+							{:else if note.action === 'edit'}
+								<span class="soft small block">{t.noteEdited}</span>
 							{/if}
 						</span>
 						{#if note.href && !gone}
@@ -191,7 +208,7 @@
 					</li>
 				{/each}
 			</ul>
-			{#if live && entry.owner}
+			{#if (live || leftOut) && entry.owner}
 				<a class="textbtn" href={resolve('/(save)/r/[id]', { id: entry.id })}>{t.manage}</a>
 			{/if}
 		{:else}

@@ -1,8 +1,10 @@
 /**
  * The only code that touches the vault. Claude never does: it works in a private copy that holds
  * just the notes it may read (`snapshot`), and what it writes there is checked and then published
- * here, one new file at a time, in a folder that exists already. The one kind of note that may grow
- * is a daily note: text is added at its end, and Undo takes out that same text.
+ * here, one new file at a time, in a folder that exists already. A daily note may grow: text is
+ * added at its end, and Undo takes out that same text. And in the folders that the vault's owner
+ * opened for it (`editable`), a note that exists may be replaced by a new text of it, which Undo
+ * replaces by the old one, and a folder that is missing is made for a new note.
  */
 import { createHash } from 'node:crypto';
 import { constants, readFileSync, renameSync, type Dirent } from 'node:fs';
@@ -22,6 +24,7 @@ import {
 } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { mayEdit } from '../../app/src/lib/server/notes/folders.ts';
 import { fold } from './settings.ts';
 
 export const INBOX = 'inbox';
@@ -122,13 +125,14 @@ async function realFolder(dir: string, name: string): Promise<string> {
  * Copies the notes Claude may read into `to`. What is not copied cannot be read, searched or
  * listed: hidden files and folders (`.obsidian`, `.trash`, `.git`, `.claude`), blocked folders,
  * links, and anything that is not Markdown. The notes are read-only; new ones can be added in the
- * folders that take them, unless the whole copy is `readOnly`.
+ * folders that take them, unless the whole copy is `readOnly`. In the `editable` folders the notes
+ * can be written too, and each of those folders is there, even if the vault has none yet.
  */
 export async function snapshot(
 	vaultDir: string,
 	to: string,
 	blocked: string[],
-	{ readOnly = false } = {}
+	{ readOnly = false, editable = [] as string[] } = {}
 ) {
 	let count = 0;
 	const seen = new Set<string>();
@@ -153,7 +157,8 @@ export async function snapshot(
 					const from = path.join(vaultDir, relative, name);
 					try {
 						if ((await lstat(from)).size > MAX_READ_BYTES) return;
-						await writeFile(path.join(target, name), await readPlain(from), { mode: 0o400 });
+						const mode = !readOnly && mayEdit(editable, relative) ? 0o600 : 0o400;
+						await writeFile(path.join(target, name), await readPlain(from), { mode });
 						count++;
 					} catch (err) {
 						// renamed or removed by the sync meanwhile
@@ -171,9 +176,21 @@ export async function snapshot(
 	await copy('');
 	// an empty folder is a vault that was not downloaded yet
 	if (!count) throw new VaultError('empty vault');
-	if (!readOnly && !(await lstatOrNull(path.join(to, INBOX)))) {
+	if (!readOnly) {
+		// what a new note may need: the inbox, and the folders in which folders can be made
+		const needed = [INBOX, ...editable.filter((folder) => takesNotes(folder))];
 		await chmod(to, 0o700);
-		await mkdir(path.join(to, INBOX), { mode: 0o700 });
+		for (const folder of needed) {
+			const hidden = blocked.some((b) => fold(folder) === b || fold(folder).startsWith(`${b}/`));
+			if (hidden) continue;
+			// as the vault spells it, where it is there: `Holidays` and `holidays` are one on a phone
+			let at = to;
+			for (const part of folder.split('/')) {
+				const names = await readdir(at).catch(() => []);
+				at = path.join(at, names.find((name) => fold(name) === fold(part)) ?? part);
+				if (!(await lstatOrNull(at))) await mkdir(at, { mode: 0o700 });
+			}
+		}
 		await chmod(to, 0o500);
 	}
 	return { count, unknownBlocked: blocked.filter((folder) => !seen.has(folder)).length };
@@ -215,6 +232,12 @@ export interface Planned {
 	sha256: string;
 }
 
+/** A new text for a note that exists, and what it replaces. */
+export interface Change extends Planned {
+	beforeContent: string | null;
+	beforeSha256: string | null;
+}
+
 /** Is there any note? Hidden folders do not count: they can be all that is left. */
 async function hasNotes(dir: string): Promise<boolean> {
 	const entries = (await readdir(dir, { withFileTypes: true })).filter(
@@ -242,13 +265,28 @@ async function places(vaultDir: string, moved?: string) {
 	return { root, inbox, markers: await realFolder(root, MARKERS) };
 }
 
-/** The real folder, or null when it is gone. A link on the way could lead out of the vault. */
-async function existing(root: string, relative: string, daily = false): Promise<string | null> {
+/**
+ * The real folder, or null when it is gone. A link on the way could lead out of the vault. With
+ * `make`, what is missing of it is made.
+ */
+async function existing(
+	root: string,
+	relative: string,
+	daily = false,
+	make = false
+): Promise<string | null> {
 	if (!(daily ? DAILY_TREE.test(relative) : takesNotes(relative))) {
 		throw new VaultError('not a folder for notes');
 	}
 	let folder = root;
 	for (const part of relative.split('/')) {
+		if (make) {
+			// under the spelling that is there: `Trips` and `trips` are one folder on a phone
+			const names = await readdir(folder);
+			const twin = names.includes(part) ? part : names.find((name) => fold(name) === fold(part));
+			folder = await realFolder(folder, twin ?? part);
+			continue;
+		}
 		folder = path.join(folder, part);
 		const info = await lstatOrNull(folder);
 		if (!info) return null;
@@ -288,7 +326,8 @@ async function writeSynced(file: string, content: string | Buffer, flag = 'wx') 
 export async function publish(
 	vaultDir: string,
 	note: Planned,
-	blocked: string[] = []
+	blocked: string[] = [],
+	editable: string[] = []
 ): Promise<'published' | 'taken' | 'gone'> {
 	if (isDailyNote(note.folder, note.file)) return publishDaily(vaultDir, note, blocked);
 	const { root, markers } = await places(vaultDir);
@@ -305,7 +344,7 @@ export async function publish(
 	// blocked since Claude chose it
 	const place = fold(note.folder);
 	if (blocked.some((b) => place === b || place.startsWith(`${b}/`))) return 'gone';
-	const folder = await existing(root, note.folder);
+	const folder = await existing(root, note.folder, false, mayEdit(editable, note.folder));
 	if (!folder) return 'gone';
 	const target = path.join(folder, note.file);
 	// phones and Macs do not tell `Note.md` from `note.md`
@@ -427,6 +466,66 @@ async function publishDaily(
 	return 'published';
 }
 
+/**
+ * The note that a change is for, or null: it is gone or no plain file, or its folder is not open
+ * for changes.
+ */
+async function changeable(root: string, note: Change, editable: string[], blocked: string[]) {
+	const place = fold(note.folder);
+	if (!mayEdit(editable, note.folder)) return null;
+	if (blocked.some((b) => place === b || place.startsWith(`${b}/`))) return null;
+	// also the name: one that Obsidian Sync writes otherwise could not be told from another note
+	if (path.basename(note.file) !== note.file || !takesNotes(`${note.folder}/${note.file}`)) {
+		return null;
+	}
+	const folder = await existing(root, note.folder);
+	const target = folder && path.join(folder, note.file);
+	return target && (await lstatOrNull(target))?.isFile() ? target : null;
+}
+
+/**
+ * Replaces a note by a new text of it, if it still is what Claude read. 'skipped': it is not, or it
+ * is gone, and nothing was done. Safe to repeat after a crash, like `publish`.
+ */
+export async function change(
+	vaultDir: string,
+	note: Change,
+	editable: string[],
+	blocked: string[] = []
+): Promise<'published' | 'skipped'> {
+	const { root, markers } = await places(vaultDir);
+	const begun = await lstatOrNull(path.join(markers, `${note.id}.new`));
+	if (!begun && (await has(markers, `edit:${note.id}`))) return 'published';
+	const target = await changeable(root, note, editable, blocked);
+	if (!target || !note.beforeSha256) return 'skipped';
+	const done = await rewrite(markers, target, note, 'edit', (old) =>
+		sha256(old) === note.beforeSha256 ? Buffer.from(note.content) : undefined
+	);
+	return done ? 'published' : 'skipped';
+}
+
+/** Undo of `change`: the text from before comes back, if the note still is what was written. */
+export async function restore(
+	vaultDir: string,
+	note: Change
+): Promise<'removed' | 'changed' | 'missing'> {
+	const { root, markers } = await places(vaultDir);
+	// written down by an earlier try. That alone does not say that it was done: looked at again
+	const tried = await has(markers, `unedit:${note.id}`);
+	// the folder may be closed for changes since: what the worker did there it may still undo
+	const target = await changeable(root, note, [note.folder], []);
+	if (!target) return tried ? 'removed' : 'missing';
+	const before = note.beforeContent;
+	// not what was kept: nothing of it goes into the vault
+	if (before === null || sha256(before) !== note.beforeSha256) return 'changed';
+	const back = await rewrite(markers, target, note, 'unedit', (old) =>
+		sha256(old) === note.sha256 ? Buffer.from(before) : undefined
+	);
+	if (back) return 'removed';
+	// no longer the new text: put back before, and perhaps changed since, or changed by the person
+	return tried && sha256(await readPlain(target)) === note.beforeSha256 ? 'removed' : 'changed';
+}
+
 /** Takes out what was added to a daily note, if it is there once and unchanged. */
 async function takeOut(markers: string, folder: string | null, note: Planned) {
 	// a crash after the last step, before the database knew
@@ -504,9 +603,9 @@ export async function sweepMarkers(
 	}
 }
 
-/** The new notes of a private copy, by the paths the gate let through. */
+/** The new notes of a private copy, and the new texts of old ones, by the paths the gate let through. */
 export async function drafts(copy: string, paths: Iterable<string>) {
-	const found: { folder: string; file: string; content: string }[] = [];
+	const found: { path: string; folder: string; file: string; content: string }[] = [];
 	for (const relative of paths) {
 		const place = path.join(copy, relative);
 		const info = await lstatOrNull(place);
@@ -518,7 +617,7 @@ export async function drafts(copy: string, paths: Iterable<string>) {
 		// see gate.ts: what to add to a note that exists comes in a file next to it
 		const whole = name.replace(/\.add\.md$/, '.md');
 		const file = isDailyNote(folder, whole) ? whole : name;
-		found.push({ folder, file, content: await readFile(place, 'utf8') });
+		found.push({ path: relative, folder, file, content: await readFile(place, 'utf8') });
 	}
 	return found;
 }

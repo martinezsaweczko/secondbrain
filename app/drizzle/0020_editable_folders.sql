@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `editable_folders` text;

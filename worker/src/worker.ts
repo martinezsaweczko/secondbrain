@@ -73,6 +73,10 @@ const ours = async (still: Promise<boolean>) => {
 	if (!(await still)) throw new Lost();
 };
 
+/** The folders in which notes that exist may be changed: the owner's setting, as it is now. */
+const editableOf = async (db: Db, settings: Settings) =>
+	settings.owner ? queue.editableFolders(db, settings.owner) : [];
+
 /** Has Claude write the notes and stores them. Nothing reaches the vault here. */
 async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: AbortSignal) {
 	const { db, settings } = options;
@@ -81,7 +85,15 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 	const run = newRun(settings.model);
 	let runId: number | null = null;
 	try {
-		const copy = await vault.snapshot(settings.vaultDir, path.join(dir, 'vault'), settings.blocked);
+		const editable = await editableOf(db, settings);
+		const copy = await vault.snapshot(
+			settings.vaultDir,
+			path.join(dir, 'vault'),
+			settings.blocked,
+			{
+				editable
+			}
+		);
 		if (copy.unknownBlocked) {
 			console.warn(`[worker] ${copy.unknownBlocked} blocked folder(s) are not in the vault`);
 		}
@@ -100,7 +112,8 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 				transcript: job.transcript,
 				recordedAt: job.recordedAt,
 				timezone: job.timezone ?? settings.timezone,
-				signal
+				signal,
+				editable
 			},
 			run
 		);
@@ -125,8 +138,17 @@ async function prepare(job: queue.NoteJob, options: WorkerOptions, signal: Abort
 }
 
 async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: WorkerOptions) {
+	// as it is now: a folder that was closed for changes since Claude wrote is left alone
+	const editable = await editableOf(db, settings);
 	for (const note of await queue.notesOf(db, job.id)) {
 		if (note.status !== 'planned') continue;
+		if (note.action === 'edit') {
+			await ours(queue.renew(db, job, leaseSeconds));
+			const status = await vault.change(settings.vaultDir, note, editable, settings.blocked);
+			await ours(queue.setNote(db, job, note.id, { status }));
+			await vault.forget(settings.vaultDir, note.id);
+			continue;
+		}
 		for (let tries = 0; ; tries++) {
 			// right before touching the vault, and only for as long as the job is ours
 			await ours(queue.renew(db, job, leaseSeconds));
@@ -135,7 +157,7 @@ async function publish(job: queue.NoteJob, { db, settings, leaseSeconds }: Worke
 			const result =
 				(vault.isDailyNote(note.folder, note.file) ||
 					(await queue.takeName(db, note.id, note.file))) &&
-				(await vault.publish(settings.vaultDir, note, settings.blocked));
+				(await vault.publish(settings.vaultDir, note, settings.blocked, editable));
 			if (result === 'published') break;
 			if (result === 'gone') {
 				// renamed or deleted on another device since Claude chose it
@@ -164,7 +186,10 @@ async function undo(job: queue.NoteJob, { db, settings, leaseSeconds }: WorkerOp
 	for (const note of await queue.notesOf(db, job.id)) {
 		if (note.status !== 'published') continue;
 		await ours(queue.renew(db, job, leaseSeconds));
-		const status = await vault.remove(settings.vaultDir, note);
+		const status =
+			note.action === 'edit'
+				? await vault.restore(settings.vaultDir, note)
+				: await vault.remove(settings.vaultDir, note);
 		await ours(queue.setNote(db, job, note.id, { status }));
 	}
 	await ours(queue.completeUndo(db, job));
