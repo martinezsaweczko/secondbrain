@@ -33,6 +33,8 @@ export function securityHeaders(publicOrigin) {
 		'referrer-policy': 'same-origin',
 		'permissions-policy': 'camera=(), geolocation=(), microphone=(self)',
 		'cross-origin-opener-policy': 'same-origin',
+		// no other site may embed our scripts, fonts or recordings
+		'cross-origin-resource-policy': 'same-origin',
 		...(publicOrigin?.startsWith('https://')
 			? { 'strict-transport-security': 'max-age=31536000' }
 			: {})
