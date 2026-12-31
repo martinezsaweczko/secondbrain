@@ -97,8 +97,12 @@ describe('Google OIDC flow against a fake provider', () => {
 	});
 
 	it('rejects a tampered state, a missing or forged cookie and an expired flow', async () => {
+		// always a different character: a fixed one matches the random state now and then
 		const tampered = await roundTrip('/', (p) =>
-			p.set('state', p.get('state')!.slice(0, -2) + 'AA')
+			p.set(
+				'state',
+				p.get('state')!.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'))
+			)
 		);
 		expect(await reasonOf(finishSignIn(client, SECRET, tampered.params, tampered.cookie))).toBe(
 			'state'

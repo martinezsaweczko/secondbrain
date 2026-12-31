@@ -39,7 +39,9 @@ describe('signed tokens', () => {
 		const [payload, sig] = token.split('.');
 		expect(readToken(token, secret, 'flow')).toEqual({ a: 1 });
 		const forged = Buffer.from(JSON.stringify({ a: 2 })).toString('base64url');
-		for (const bad of [`${forged}.${sig}`, `${payload}.${sig.slice(0, -2)}AA`, `${token}.x`, '']) {
+		// always a different character: a fixed ending could be the signature's own
+		const cut = sig.replace(/^./, (c) => (c === 'A' ? 'B' : 'A'));
+		for (const bad of [`${forged}.${sig}`, `${payload}.${cut}`, `${token}.x`, '']) {
 			expect(readToken(bad, secret, 'flow'), bad).toBeNull();
 		}
 		expect(readToken(token, secret, 'other')).toBeNull();

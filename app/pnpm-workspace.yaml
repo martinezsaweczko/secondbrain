@@ -1,3 +1,7 @@
 allowBuilds:
   esbuild: true
 engineStrict: true
+# drizzle-kit still loads its config through the abandoned @esbuild-kit, which asks for an esbuild
+# with a known flaw in its development server (GHSA-67mh-4wv8-2f99)
+overrides:
+  '@esbuild-kit/core-utils>esbuild': ^0.25.0

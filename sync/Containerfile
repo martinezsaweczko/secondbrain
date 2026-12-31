@@ -1,11 +1,18 @@
 # Obsidian Headless in a container. It has no open-source licence, so this public image does not
 # contain it: entrypoint.sh installs the locked version from npm into /state on first start.
-FROM docker.io/library/node:24-slim
+# The base is pinned by digest: Dependabot proposes newer ones (.github/dependabot.yml).
+FROM docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 ENV COREPACK_HOME=/opt/corepack
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml entrypoint.sh gate.mjs deletions.mjs guard.mjs rules.mjs state.mjs \
 	seal.mjs private-args.mjs server.mjs ./
-RUN corepack enable && corepack install && pnpm --version \
+# Security updates newer than the pinned base. pnpm (through corepack) stays for the install at
+# start; npm and yarn, and the vulnerable packages they bundle, go.
+RUN apt-get update \
+	&& apt-get upgrade -y \
+	&& rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
+		/opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+	&& corepack enable && corepack install && pnpm --version \
 	&& useradd --uid 10001 --no-create-home vault \
 	&& mkdir -p /vault /state \
 	&& chown vault:vault /vault /state \

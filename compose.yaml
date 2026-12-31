@@ -19,7 +19,7 @@ services:
       - whisper-models:/models
 
   mysql:
-    image: docker.io/library/mysql:8.4
+    image: docker.io/library/mysql:8.4@sha256:40cbe63f35f4ebcf8261d4bf3eceabce8a7d0043fef38b36315206a0c91a60ea
     container_name: secondbrain-mysql
     environment:
       MYSQL_ROOT_PASSWORD: local-dev-only-root

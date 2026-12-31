@@ -2,7 +2,8 @@
 # Build with: podman build -t secondbrain-app app/
 # podman: add --format docker so the HEALTHCHECK is kept.
 
-FROM docker.io/library/node:24-slim AS build
+# The base is pinned by digest: Dependabot proposes newer ones (.github/dependabot.yml).
+FROM docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS build
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -11,20 +12,27 @@ COPY . .
 RUN pnpm build
 
 # only what the server needs at runtime, without the build tools
-FROM docker.io/library/node:24-slim AS deps
+FROM docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS deps
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile --ignore-scripts
 
-FROM docker.io/library/node:24-slim
+FROM docker.io/library/node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 WORKDIR /app
 ENV NODE_ENV=production \
 	PORT=3000 \
 	RECORDINGS_DIR=/data/recordings
 
-# where a volume goes; it takes this owner when first mounted
-RUN mkdir -p /data/recordings && chown node:node /data/recordings
+# Security updates newer than the pinned base. The app runs `node` only: npm, corepack and yarn (and
+# the vulnerable packages they bundle) stay out of the image.
+# /data/recordings is where a volume goes; it takes this owner when first mounted.
+RUN apt-get update \
+	&& apt-get upgrade -y \
+	&& rm -rf /var/lib/apt/lists/* \
+		/usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+		/opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+	&& mkdir -p /data/recordings && chown node:node /data/recordings
 
 COPY --from=build /app/build ./build
 COPY --from=build /app/server ./server

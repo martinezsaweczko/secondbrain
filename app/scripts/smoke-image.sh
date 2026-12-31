@@ -115,6 +115,7 @@ secure_headers() {
 	header x-content-type-options nosniff
 	header x-frame-options DENY
 	header referrer-policy same-origin
+	header cross-origin-resource-policy same-origin
 }
 
 for _ in $(seq 60); do curl -sf "$BASE/healthz" >/dev/null && break; sleep 1; done
