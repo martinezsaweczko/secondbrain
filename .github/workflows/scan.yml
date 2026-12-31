@@ -1,0 +1,57 @@
+name: Weekly security scan
+
+# New vulnerabilities are found in software that was fine when it was released: check the published
+# images and the production dependencies again every week. GitHub mails a failure to whoever last
+# changed the schedule. The way out is a new release: the builds install the pending updates.
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        folder: [app, worker, sync]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: app/package.json
+      - run: pnpm audit --prod --audit-level=high
+        working-directory: ${{ matrix.folder }}
+
+  # Whisper's Python packages are checked here too: the scanner reads them from the image.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [secondbrain, secondbrain-whisper, secondbrain-sync, secondbrain-worker]
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.name }}:latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pull the latest published image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          printf '%s' "$GH_TOKEN" | podman login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          podman pull --quiet "$IMAGE"
+          podman logout ghcr.io
+      - run: scripts/scan-image.sh "$IMAGE"

@@ -1,0 +1,65 @@
+# Weekly update pull requests, tested by the pipeline like any other. `cooldown` waits a week before
+# proposing a new release (hijacked ones are usually caught within days); security updates do not wait.
+version: 2
+updates:
+  # pnpm: the web app, the worker and the sync container
+  - package-ecosystem: npm
+    directories: [/app, /worker, /sync]
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+    groups:
+      production:
+        dependency-type: production
+        update-types: [minor, patch]
+      development:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # follows the Node version in app/.nvmrc
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # typescript-eslint does not support TypeScript 7 yet: remove this when it does
+      - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # Installed at start from the locked version, and the guards in sync/ are written against
+      # it: a new version of either is a decision, made by hand.
+      - dependency-name: obsidian-headless
+      - dependency-name: '@anthropic-ai/claude-agent-sdk'
+
+  # Whisper
+  - package-ecosystem: pip
+    directory: /whisper
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      whisper:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions:
+        patterns: ['*']
+
+  # the Containerfiles (Node, Python) and the vulnerability scanner
+  - package-ecosystem: docker
+    directories: [/app, /worker, /sync, /whisper, /.github/trivy]
+    schedule: { interval: weekly }
+    ignore:
+      # a new Node or Python version is a decision: .nvmrc, engines and the images move together
+      - dependency-name: '*node'
+        update-types: ['version-update:semver-major']
+      - dependency-name: '*python'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+
+  # compose.yaml (MySQL)
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: weekly }
+    ignore:
+      # stay on the 8.4 LTS line
+      - dependency-name: '*mysql'
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']

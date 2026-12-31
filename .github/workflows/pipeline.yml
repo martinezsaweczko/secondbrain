@@ -1,8 +1,8 @@
 name: CI/CD
 
-# Pull requests: tests.
-# Pushes to main: tests and, at the same time, every image is built and checked. The images are
-# kept with the run for some days, not published.
+# Pull requests and pushes to main: tests and, at the same time, every image is built, checked and
+# scanned for known vulnerabilities. On main the images are kept with the run for some days, not
+# published.
 # Version tags (vX.Y.Z) on main: nothing is built again. The images of the run on main for that
 # very commit go to GHCR with that version, if all of that run passed, and a GitHub Release is
 # created. Flux deploys from there.
@@ -122,9 +122,15 @@ jobs:
           node-version-file: app/.nvmrc
       - run: node --test
         working-directory: sync
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: sync/package.json
+      - name: No known vulnerabilities in production dependencies
+        run: pnpm audit --prod
+        working-directory: sync
 
   image:
-    if: github.event_name != 'pull_request' && github.ref_type != 'tag'
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -188,6 +194,10 @@ jobs:
       - name: Smoke test the worker, without an API key
         if: matrix.folder == 'worker'
         run: worker/scripts/smoke-image.sh "$LOCAL"
+
+      # Whisper's Python packages are checked here too: the scanner reads them from the image
+      - name: No fixable high or critical vulnerabilities in the image
+        run: scripts/scan-image.sh "$LOCAL"
 
       - name: Pack
         if: github.ref == 'refs/heads/main'
