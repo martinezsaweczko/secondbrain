@@ -14,7 +14,7 @@
 	},
 	"devDependencies": {
 		"@types/node": "^24",
-		"prettier": "3.10.1",
+		"prettier": "3.10.3",
 		"typescript": "^6.0.3"
 	},
 	"engines": {
