@@ -7,7 +7,7 @@ onnx-asr==0.13.0
 
 # Used by faster-whisper, which does not cap their versions. Pinned so a new release cannot
 # break the build: PyAV 19 removed an option that faster-whisper 1.2.1 still passes.
-av==17.1.0
+av==19.1.0
 onnxruntime==1.32.0
 numpy==2.5.5
 tokenizers==0.23.3
